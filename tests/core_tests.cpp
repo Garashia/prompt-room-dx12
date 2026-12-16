@@ -1,4 +1,5 @@
 #include "room.hpp"
+#include "visual.hpp"
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
@@ -48,5 +49,26 @@ int main(){
  assert(!hasCapacity(m,candidate) && !hasCapacity(b,candidate));
  assert(copies.commitTo(2,candidate)=="overlap");
  assert(copies.undo() && dump(toJson(copies.project))==fingerprint);
+ Visual look;
+ std::set<std::string> names;
+ assert(look.active()==0);
+ for(int k=0;k<styleCount;++k) {
+     look.select(k);
+     assert(look.active()==k&&names.insert(styles[k].key).second);
+     for(int level:{25,50,75,100}) {
+         look.strength=level;
+         look.compare=true;
+         auto restored=Visual::decode(look.encode());
+         assert(look.active()==0&&restored.active()==k&&restored.strength==level);
+         look.compare=false;
+     }
+ }
+ look.select(styleCount);assert(look.active()==0);
+ look.select(-1);assert(look.active()==styleCount-1);
+ look.held=true;assert(look.active()==0);
+ for(auto bad:{"", "[]", "broken", R"({"style":"wire","strength":35})", R"({"style":"unknown","strength":25})"}) {
+     auto v=Visual::decode(bad);
+     assert(v.active()==0&&v.strength==100);
+ }
  std::cout<<"core tests passed\n";
 }

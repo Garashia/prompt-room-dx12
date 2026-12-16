@@ -4,7 +4,7 @@
 
 [設計書トップ](../README.md)
 
-D=デモ及び本番、P=本番初版、F=将来候補。全て未実装確認／このターンでは設計のみ。下記は承認済ユーザー要求（C）、調査に基づく設計提案（P）の区別を保持する。各仕様の正本はリンク先。
+D=デモ及び本番、P=本番初版、F=将来候補。v0.2時点の提案にv0.3の画風を追記。下記は承認済ユーザー要求（C）、調査に基づく設計提案（P）の区別を保持する。各仕様の正本はリンク先。
 
 | 要求ID | 要求 | 源泉 | 範囲 | 仕様 | 受入 |
 |---|---|---|---|---|---|
@@ -32,5 +32,6 @@ D=デモ及び本番、P=本番初版、F=将来候補。全て未実装確認�
 | REQ-22 | UIA、読みやすさ、非音声通知 | P/S23,S27 | P | [入力](../02_ux/02_input_accessibility.md) | T-29,T-37,T-39 |
 | REQ-23 | 目標や勝敗を強制しない自由制作 | P/P05 | D | [GDD](../01_game/01_vision.md) | UX-05 |
 | REQ-24 | 卓上・壁掛け、部屋間移動、任意依頼 | F | F | [判断](03_decisions.md) | 個別仕様策定後 |
+| REQ-25 | 画風の選択、比較、UI配置、設定の独立 | C06/P08 | D/P | [画風バー](../02_ux/04_visual_styles.md) | [VS-01〜05](../03_technical/05_visual_styles.md) |
 
-テスト結果テンプレート: 要求ID / Test ID / build & model revision / OS, GPU, driver, CPU, RAM, VRAM / 設定と入力 / 期待値 / 実際 / PASS・FAIL・BLOCKED / 証跡 / 再現手順 / 担当 / 次回確認。現時点でPASSなし。
+テスト結果テンプレート: 要求ID / Test ID / build & model revision / OS, GPU, driver, CPU, RAM, VRAM / 設定と入力 / 期待値 / 実際 / PASS・FAIL・BLOCKED / 証跡 / 再現手順 / 担当 / 次回確認。実行結果は各ビルドの Actions で確認する。

@@ -24,7 +24,17 @@ jobs:
       - name: Compile native executable
         run: cmake --build build --config Release --parallel
       - name: Run editor and D3D12 tests
+        env:
+          PR_WRITE_TEST_FRAMES: '1'
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Compare render styles on the same room
+        shell: pwsh
+        run: ./tools/StyleGallery.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PromptRoom-Style-Gallery
+          path: build/gallery/
+          if-no-files-found: error
       - name: Stage portable Windows build
         run: cmake --install build --config Release --prefix package
       - name: Bundle verified llama.cpp CPU runtime

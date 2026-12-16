@@ -1,0 +1,6 @@
+#pragma once
+namespace pr {
+inline constexpr char stylesHlsl[] = R"PR_SHADER(
+@PR_STYLES@
+)PR_SHADER";
+}
