@@ -110,6 +110,68 @@ int editorInteraction(App& app) {
     app.save(false);
     checkState(readFile(path)==rooms&&readFile(dir/"project.json.corrupt")=="broken"&&
                readFile(backup)==rooms&&!fs::exists(dir/"project.json.part"),"Preserve corrupt copy");
+    const auto layoutCheck=[&](int logicalWidth) {
+        MoveWindow(app.win,0,0,app.px(logicalWidth),app.px(825),FALSE);
+        app.layout();
+        RECT viewport{};
+        GetWindowRect(app.view,&viewport);
+        std::vector<RECT> seen;
+        for(int id:{STYLE_PREV,STYLE_LIST,STYLE_NEXT,STYLE_LEVEL,STYLE_COMPARE}){
+            RECT box{};
+            GetWindowRect(app.c.at(id),&box);
+            checkState(box.left>=viewport.left-1&&box.right<=viewport.right+1&&
+                       box.bottom<=viewport.top&&box.right>box.left&&box.bottom>box.top,"Bar outside viewport");
+            for(const auto& other:seen){
+                RECT hit{};
+                checkState(!IntersectRect(&hit,&box,&other),"Overlapping controls");
+            }
+            seen.push_back(box);
+        }
+        return seen.back().top>seen.front().bottom;
+    };
+    checkState(layoutCheck(1130),"Compact layout");
+    checkState(!layoutCheck(1440),"Wide layout");
+    checkState(app.render->hasEffects(),"No style post-process pipeline");
+    app.selected=initialDesk.id;
+    app.refresh(true);
+    set(app.c[PROMPT],L"編集途中の文章");
+    app.command(MOVE,0);
+    auto panX=app.render->camera.panX;
+    checkState(app.preview.has_value()&&!e.canUndo(),"Begin saved preview");
+    app.command(STYLE_PREV,0);
+    auto& visual=app.render->visual;
+    checkState(visual.active()==styleCount-1,"Previous wraps");
+    key('V');
+    checkState(visual.active()==0&&!IsWindowEnabled(app.c[STYLE_LEVEL]),"Next wraps");
+    SendMessageW(app.c[STYLE_LIST],CB_SETCURSEL,4,0);
+    app.command(STYLE_LIST,CBN_SELCHANGE);
+    SendMessageW(app.c[STYLE_LEVEL],CB_SETCURSEL,2,0);
+    app.command(STYLE_LEVEL,CBN_SELCHANGE);
+    checkState(visual.active()==4&&visual.strength==75,"Pick pixel at 75 percent");
+    app.command(STYLE_COMPARE,0);
+    checkState(visual.active()==0&&visual.index==4,"Compare standard");
+    app.command(STYLE_COMPARE,0);
+    key(VK_SPACE);
+    checkState(visual.active()==0,"Hold standard");
+    send(WM_KEYUP,VK_SPACE);
+    checkState(visual.active()==4,"Release restores style");
+    key(VK_SPACE);
+    send(WM_KILLFOCUS,0);
+    checkState(visual.active()==4,"Focus loss restores style");
+    visual={};
+    app.restoreStyles();
+    checkState(visual.active()==4&&visual.strength==75,"Restore style without comparison");
+    checkState(app.preview&&app.replaceId==initialDesk.id&&app.selected==initialDesk.id&&
+               app.render->camera.panX==panX&&get(app.c[PROMPT])==L"編集途中の文章"&&
+               !e.canUndo()&&!app.dirty&&fingerprint()==rooms&&readFile(path)==rooms,
+               "Style selection must not modify the project or interrupt preview");
+    key('0');
+    checkState(visual.active()==0,"Reset style");
+    key(VK_ESCAPE);
+    writeFile(dir/"visual.json","not JSON");
+    app.restoreStyles();
+    checkState(visual.active()==0&&visual.strength==100,"Safe style fallback");
+    std::puts("Win32 style bar, compact/wide layout, comparison and persistence passed");
     std::puts("Win32 editor, autosave, preview, reload and backup recovery passed");
     return 0;
 }

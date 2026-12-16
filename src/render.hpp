@@ -96,12 +96,13 @@ class Renderer{
     const char* shader=R"(
     cbuffer Frame : register(b0) {
         row_major float4x4 vp;
-        uint passType, extentX, extentY, strength;
+        uint passType, roomVertices, extentY, strength;
     };
     struct V {float3 p:POSITION;float3 n:NORMAL;float4 c:COLOR;};
-    struct O {float4 p:SV_POSITION;float3 n:NORMAL;float4 c:COLOR;float3 bary:TEXCOORD0;};
+    struct O {float4 p:SV_POSITION;float3 n:NORMAL;float4 c:COLOR;float3 bary:TEXCOORD0;nointerpolation float material:TEXCOORD1;};
     O vs(V v,uint id:SV_VertexID) {
         O o;o.p=mul(float4(v.p,1),vp);o.n=v.n;o.c=v.c;
+        o.material=id<roomVertices?(abs(v.n.y)>.5?1:2):(v.c.a>.5?4:3);
         o.bary=(id%3)==0?float3(1,0,0):(id%3)==1?float3(0,1,0):float3(0,0,1);
         return o;
     }
@@ -114,7 +115,7 @@ class Renderer{
         float3 distanceInPixels=i.bary/width;
         float nearest=min(distanceInPixels.x,min(distanceInPixels.y,distanceInPixels.z));
         float edge=1-smoothstep(.24,1.05,nearest);
-        return float4(c,.08+.92*edge);
+        return float4(c,(i.material+.05+.90*edge)*.20);
     }
     )";
     auto vs=compile(shader,"vs","vs_5_0");
@@ -180,7 +181,15 @@ public:
  Camera camera;bool grid=true;Renderer()=default;~Renderer(){try{waitGpu();}catch(...){}if(event_)CloseHandle(event_);}Renderer(const Renderer&)=delete;Renderer&operator=(const Renderer&)=delete;
  void init(HWND hwnd,bool forceWarp=false){hwnd_=hwnd;RECT r;GetClientRect(hwnd,&r);w_=std::max(1L,r.right);h_=std::max(1L,r.bottom);ComPtr<IDXGIFactory4> fac;check(CreateDXGIFactory2(0,IID_PPV_ARGS(&fac)));if(forceWarp||FAILED(D3D12CreateDevice(nullptr,D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&dev)))){ComPtr<IDXGIAdapter> warp;check(fac->EnumWarpAdapter(IID_PPV_ARGS(&warp)));check(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&dev)));}D3D12_COMMAND_QUEUE_DESC q{};check(dev->CreateCommandQueue(&q,IID_PPV_ARGS(&queue)));DXGI_SWAP_CHAIN_DESC1 sd{};sd.Width=w_;sd.Height=h_;sd.Format=DXGI_FORMAT_R8G8B8A8_UNORM;sd.SampleDesc.Count=1;sd.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;sd.BufferCount=2;sd.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;ComPtr<IDXGISwapChain1> s;check(fac->CreateSwapChainForHwnd(queue.Get(),hwnd,&sd,nullptr,nullptr,&s));check(s.As(&swap));fac->MakeWindowAssociation(hwnd,DXGI_MWA_NO_ALT_ENTER);D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;hd.NumDescriptors=3;check(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&rtv)));stride=dev->GetDescriptorHandleIncrementSize(hd.Type);hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;hd.NumDescriptors=1;check(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&dsv)));targets();pipe();check(dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&alloc)));check(dev->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,alloc.Get(),pso.Get(),IID_PPV_ARGS(&cmd)));check(cmd->Close());check(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));event_=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!event_)throw std::runtime_error("CreateEvent");ready=true;}
  void resize(UINT w,UINT h){if(!ready||!w||!h||(w==w_&&h==h_))return;waitGpu();for(auto&r:rt)r.Reset();depth.Reset();scene.Reset();check(swap->ResizeBuffers(2,w,h,DXGI_FORMAT_R8G8B8A8_UNORM,0));w_=w;h_=h;targets();effectTarget();}
- XMMATRIX viewProjection(const Room&r)const{float d=types[r.type].width*2.1f;XMVECTOR center=XMVectorSet(camera.panX,.45f,camera.panZ,1);XMVECTOR eye=XMVectorAdd(center,XMVectorSet(d*std::cos(camera.elev)*std::sin(camera.yaw),d*std::sin(camera.elev),d*std::cos(camera.elev)*std::cos(camera.yaw),0));float width=types[r.type].width*1.65f/camera.zoom;float ar=float(w_)/std::max(1u,h_);float height=width/std::max(ar,.7f);if(ar<1)width=height*ar;return XMMatrixLookAtLH(eye,center,XMVectorSet(0,1,0,0))*XMMatrixOrthographicLH(width,height,.05f,100.f);}
+ XMMATRIX viewProjection(const Room&r)const{float d=types[r.type].width*2.1f;XMVECTOR center=XMVectorSet(camera.panX,types[r.type].height*.5f,camera.panZ,1);XMVECTOR eye=XMVectorAdd(center,XMVectorSet(d*std::cos(camera.elev)*std::sin(camera.yaw),d*std::sin(camera.elev),d*std::cos(camera.elev)*std::cos(camera.yaw),0));
+    // Fit a room at arbitrary viewport aspect ratios, including the short
+    // viewport below a wrapped style bar. Picking uses this same matrix.
+    auto t=types[r.type];
+    float ar=float(w_)/std::max(1u,h_);
+    float fullHeight=std::hypot(t.width*1.415f+.22f,t.height)*1.035f;
+    float width=std::max(t.width*1.62f,ar*fullHeight)/camera.zoom;
+    float height=width/ar;
+    return XMMatrixLookAtLH(eye,center,XMVectorSet(0,1,0,0))*XMMatrixOrthographicLH(width,height,.05f,100.f);}
  bool ray(int x,int y,const Room&r,Vec&origin,Vec&dir)const{auto inv=XMMatrixInverse(nullptr,viewProjection(r));auto p=[&](float z){XMFLOAT3 out;XMStoreFloat3(&out,XMVector3TransformCoord(XMVectorSet(2.f*x/w_-1,1-2.f*y/h_,z,1),inv));return Vec{out.x,out.y,out.z};};origin=p(0);dir=norm(p(1)-origin);return std::abs(dir.y)>1e-5f;}
  bool floorPoint(int x,int y,const Room&r,Vec&out)const{Vec a,b;if(!ray(x,y,r,a,b))return false;float t=-a.y/b.y;if(t<0)return false;out=a+b*t;return true;}
  // Reuse the very same ray for picking placed items and grabbing a preview.
@@ -228,14 +237,15 @@ public:
     v.reserve(150000);
     auto t=types[r.type];
     float w=t.width,h=w/2;
-    box(v,{w,.16f,w},{0,-.09f,0},0xC6B19B);
+    box(v,{w,.16f,w},{0,-.08f,0},0xC6B19B);
     if(grid)for(float a=-h;a<=h+.001f;a+=.5f) {
-        box(v,{.012f,.006f,w},{a,.002f,0},0x988C83);
-        box(v,{w,.006f,.012f},{0,.002f,a},0x988C83);
+        box(v,{.012f,.006f,w},{a,.002f,0},0xAD9D8E);
+        box(v,{w,.006f,.012f},{0,.002f,a},0xAD9D8E);
     }
     float sx=std::sin(camera.yaw)>0?-1.f:1.f,sz=std::cos(camera.yaw)>0?-1.f:1.f;
-    box(v,{.10f,t.height,w},{sx*(h+.05f),t.height/2,0},0xBEC9C6);
-    box(v,{w,t.height,.10f},{0,t.height/2,sz*(h+.05f)},0xCCD5CC);
+    box(v,{.10f,t.height,w+.10f},{sx*(h+.049f),t.height/2,sz*.05f},0xA6B7B6);
+    box(v,{w,t.height,.10f},{0,t.height/2,sz*(h+.049f)},0xD6DED2);
+    const UINT roomEnd=UINT(v.size());
     auto drawItem=[&](const Item&i,bool candidate) {
         for(auto&p:i.parts)append(v,p,i,p.color,p.glow);
         if(i.id!=selected&&!candidate)return;
@@ -293,7 +303,7 @@ public:
     XMFLOAT4X4 matrix;
     XMStoreFloat4x4(&matrix,viewProjection(r));
     cmd->SetGraphicsRoot32BitConstants(0,16,&matrix,0);
-    UINT options[]={style?1u:0u,w_,h_,UINT(visual.strength)};
+    UINT options[]={style?1u:0u,roomEnd,h_,UINT(visual.strength)};
     cmd->SetGraphicsRoot32BitConstants(0,4,options,16);
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     D3D12_VERTEX_BUFFER_VIEW bv{vb->GetGPUVirtualAddress(),UINT(v.size()*sizeof(Vertex)),sizeof(Vertex)};
@@ -306,7 +316,8 @@ public:
         ID3D12DescriptorHeap* heaps[]={srv.Get()};
         cmd->SetDescriptorHeaps(1,heaps);
         cmd->SetGraphicsRootDescriptorTable(1,srv->GetGPUDescriptorHandleForHeapStart());
-        cmd->SetGraphicsRoot32BitConstant(0,style,16);
+        options[0]=style;options[1]=w_;
+        cmd->SetGraphicsRoot32BitConstants(0,4,options,16);
         cmd->SetPipelineState(post.Get());
         cmd->DrawInstanced(3,1,0,0);
     }

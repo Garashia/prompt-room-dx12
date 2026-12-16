@@ -34,7 +34,10 @@ float3 shade(int2 p,float4 source,float2 uv) {
     float2 offset=uv-.5;
     float corner=saturate(2.0*dot(offset,offset));
     float surface=step(.01,source.a);
-    float meshEdge=saturate((source.a-.08)/.92);
+    float material=floor(source.a*5);
+    float objectMask=step(2.5,material);
+    float emission=step(3.5,material);
+    float meshEdge=saturate((frac(source.a*5)-.05)/.90);
     float3 ivory=float3(.99,.946,.832);
     float3 ink=float3(.08,.067,.13);
 
@@ -50,20 +53,29 @@ float3 shade(int2 p,float4 source,float2 uv) {
         return lerp(paper+ruling*.064,float3(.80,.96,1),saturate(edges(p,1)*.95+meshEdge*.16));
     }
     if(mode==3) {
-        float plaster=.74+.25*y-.14*edges(p,2);
+        float plaster=.48+.52*y-.21*edges(p,1)+.05*objectMask;
         return lerp(float3(.37,.43,.51)+.14*(1-uv.y),float3(1,.983,.938)*plaster,surface);
     }
     if(mode==4||mode==6) {
         int cell=max(2,(int)extentY/(mode==4?136:176));
         int2 q=p/cell;
-        float3 block=sampleAt(q*cell+cell/2).rgb;
+        int2 center=q*cell+cell/2;
+        float4 sampleBlock=sampleAt(center);
+        float3 block=sampleBlock.rgb;
+        float outline=edges(center,cell);
+        float objectPixel=step(.60,sampleBlock.a);
+        float litPixel=step(.80,sampleBlock.a);
         float d=bayer(q);
         if(mode==4) {
+            if(sampleBlock.a==0)return float3(.068,.09,.175);
             float3 levels=float3(7,7,3);
             float3 boosted=lerp(luma(block).xxx,block,1.45);
-            return floor(saturate((boosted-.4)*1.12+.395)*levels+.5+d*.76)/levels;
+            float3 limited=floor(saturate((boosted-.4)*1.12+.395)*levels+.5+d*.36)/levels;
+            return lerp(limited,ink,.42*outline*objectPixel);
         }
-        float t=floor(saturate(luma(block)+.20*d)*3+.5);
+        if(sampleBlock.a==0)return float3(.075,.165,.112);
+        float value=luma(block)+.18*d+.09-.20*objectPixel-.29*outline+.51*litPixel;
+        float t=floor(saturate(value)*3+.5);
         float3 lcd=t<.5?float3(.075,.165,.112):t<1.5?float3(.245,.397,.222):
                    t<2.5?float3(.55,.70,.29):float3(.83,.905,.505);
         return lcd;
@@ -101,12 +113,12 @@ float3 shade(int2 p,float4 source,float2 uv) {
         return lerp(soft*float3(1.07,.96,1.04),float3(1,.895,.93),.34)+grain*.036;
     }
     if(mode==12) {
-        float3 dusk=graded(y,float3(.084,.039,.22),float3(.90,.324,.175),float3(1,.942,.62));
-        return lerp(dusk,c,.21)+float3(.19,.057,.018)*(1-uv.x)*(1-uv.y)-corner*.056;
+        float3 dusk=graded(saturate(y-.13*objectMask+.32*emission),float3(.084,.039,.22),float3(.90,.324,.175),float3(1,.942,.62));
+        return lerp(dusk,c,.26)+float3(.19,.057,.018)*(1-uv.x)*(1-uv.y)-corner*.056-.13*objectMask*edges(p,1);
     }
     if(mode==13) {
         float3 moon=graded(y*y,float3(.025,.043,.135),float3(.144,.372,.65),float3(.74,1,1));
-        return moon+float3(.023,.10,.18)*(1-uv.y)+.04*edges(p,1);
+        return moon+float3(.023,.10,.18)*(1-uv.y)+.13*objectMask*edges(p,1)+emission*float3(.73,.57,.38);
     }
     if(mode==14)return saturate((y-.48)*1.55+.45+grain*.067-corner*.21).xxx;
     float3 antique=graded(y,float3(.14,.074,.047),float3(.72,.49,.30),ivory);
