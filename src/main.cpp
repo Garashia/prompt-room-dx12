@@ -65,7 +65,7 @@ struct App{
  };
  std::optional<Pointer> pointer;
  std::unique_ptr<Async> job;bool dirty=false,drawing=true,dpiLayout=false,recoveryMode=false;POINT last{};int drag=0;bool testMode=false;fs::path testSaveDir;std::wstring loadedPrompt;int dpi=96;std::chrono::steady_clock::time_point changed=std::chrono::steady_clock::now();
- App(HINSTANCE h,bool testing=false):inst(h),testMode(testing){bg=CreateSolidBrush(RGB(24,33,38));panel=CreateSolidBrush(RGB(38,48,54));}
+ App(HINSTANCE h,bool testing=false):inst(h),testMode(testing){dpi=int(GetDpiForSystem());bg=CreateSolidBrush(RGB(24,33,38));panel=CreateSolidBrush(RGB(38,48,54));}
  ~App(){job.reset();render.reset();if(font)DeleteObject(font);if(titleFont)DeleteObject(titleFont);if(bg)DeleteObject(bg);if(panel)DeleteObject(panel);}
  HWND ctrl(const wchar_t* cls,const wchar_t* text,DWORD style,int id,DWORD ex=0){HWND h=CreateWindowExW(ex,cls,text,WS_CHILD|WS_VISIBLE|style,0,0,1,1,win,(HMENU)INT_PTR(id),inst,nullptr);if(!h)throw std::runtime_error("control creation");if(id)c[id]=h;else labels.push_back(h);return h;}
  HWND label(const wchar_t* t){return ctrl(L"STATIC",t,SS_LEFT,0);}
@@ -175,7 +175,14 @@ struct App{
  refresh(true);if(get(c[STATUS]).empty())status(L"家具をクリックしてプロンプトを表示  ·  左ドラッグで移動  ·  右ドラッグで旋回  ·  ホイールでズーム");
  if(!testMode)SetTimer(win,1,30,nullptr);}
  int px(int n){return MulDiv(n,dpi,96);}
- void layout(){if(!win||!view)return;RECT r;GetClientRect(win,&r);int W=MulDiv(r.right,96,dpi),H=MulDiv(r.bottom,96,dpi);int left=244,right=326,rx=W-right-12;int vw=std::max(40,rx-left-20);auto pos=[&](HWND h,int x,int y,int w,int hgt){MoveWindow(h,px(x),px(y),px(w),px(hgt),TRUE);};auto p=[&](int id,int x,int y,int w,int h){pos(c[id],x,y,w,h);};
+ void layout(){
+    if(!win||!view)return;
+    RECT client{};
+    GetClientRect(win,&client);
+    layoutClient(MulDiv(client.right,96,dpi),MulDiv(client.bottom,96,dpi));
+ }
+ void layoutClient(int W,int H){
+ int left=244,right=326,rx=W-right-12;int vw=std::max(40,rx-left-20);auto pos=[&](HWND h,int x,int y,int w,int hgt){MoveWindow(h,px(x),px(y),px(w),px(hgt),TRUE);};auto p=[&](int id,int x,int y,int w,int h){pos(c[id],x,y,w,h);};
  pos(heading,12,8,290,36);int x=310;for(auto id:{UNDO,REDO,SAVE,LOAD,EXPORT,RESET,GRID}){int w=id==RESET?100:76;p(id,x,12,w,30);x+=w+5;}pos(roomInfo,12,55,left-16,24);p(ROOMS,12,82,left-16,100);p(ROOM_NAME,12,188,left-16,26);p(SIZE,12,220,left-16,120);p(NEW_ROOM,12,252,left-16,32);p(DUP_ROOM,12,290,110,29);p(DEL_ROOM,130,290,98,29);p(FREE_MODE,12,326,left-16,24);pos(itemInfo,12,357,left-16,26);p(ITEMS,12,387,left-16,std::max(70,H-444));int viewTop=layoutStyleBar(left+4,vw);
  pos(view,left+4,viewTop,vw,std::max(40,H-viewTop-49));
  pos(promptInfo,rx,55,right,24);p(PROMPT,rx,81,right,100);p(GENERATE,rx,188,right,34);p(OTHER,rx,228,206,29);p(NEW_ITEM,rx+211,228,115,29);p(NAME,rx,264,208,27);p(RENAME,rx+213,264,113,27);p(DUP,rx,298,100,29);p(DELETE_ITEM,rx+105,298,100,29);p(COPY_ROOM,rx+210,298,116,29);p(MOVE,rx,334,107,29);p(ROT_L,rx+112,334,105,29);p(ROT_R,rx+222,334,104,29);p(SCALE_DOWN,rx,370,160,28);p(SCALE_UP,rx+166,370,160,28);int j=0;for(int id:{MOVE_LEFT,MOVE_RIGHT,MOVE_UP,MOVE_DOWN}){p(id,rx+j*82,405,77,28);j++;}p(CONFIRM,rx,440,220,34);p(CANCEL,rx+226,440,100,34);
@@ -514,7 +521,7 @@ int smoke(HINSTANCE instance){
  catch(const std::exception&x){std::fprintf(stderr,"D3D12 WARP smoke failed: %s\n",x.what());DestroyWindow(parent);return 4;}
 }
 #include "../tests/editor_interaction.inl"
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR commandLine,int show){SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(commandLine&&std::wstring_view(commandLine)==L"--smoke-test"){int result=smoke(instance);CoUninitialize();return result;}bool testing=commandLine&&std::wstring_view(commandLine)==L"--editor-test";try{App app(instance,testing);WNDCLASSW vc{};vc.hInstance=instance;vc.lpszClassName=L"PRView";vc.lpfnWndProc=viewProc;vc.hCursor=LoadCursorW(nullptr,IDC_ARROW);RegisterClassW(&vc);WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=mainProc;wc.lpszClassName=L"PRMain";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=app.bg;wc.hIcon=LoadIconW(nullptr,IDI_APPLICATION);RegisterClassW(&wc);HWND w=CreateWindowExW(WS_EX_CONTROLPARENT,L"PRMain",L"Prompt Room DX12  |  家具工房",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,CW_USEDEFAULT,CW_USEDEFAULT,1440,850,nullptr,nullptr,instance,&app);if(!w){CoUninitialize();return 1;}if(testing) {
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR commandLine,int show){SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(commandLine&&std::wstring_view(commandLine)==L"--smoke-test"){int result=smoke(instance);CoUninitialize();return result;}bool testing=commandLine&&std::wstring_view(commandLine)==L"--editor-test";try{App app(instance,testing);WNDCLASSW vc{};vc.hInstance=instance;vc.lpszClassName=L"PRView";vc.lpfnWndProc=viewProc;vc.hCursor=LoadCursorW(nullptr,IDC_ARROW);RegisterClassW(&vc);WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=mainProc;wc.lpszClassName=L"PRMain";wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=app.bg;wc.hIcon=LoadIconW(nullptr,IDI_APPLICATION);RegisterClassW(&wc);HWND w=CreateWindowExW(WS_EX_CONTROLPARENT,L"PRMain",L"Prompt Room DX12  |  家具工房",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,CW_USEDEFAULT,CW_USEDEFAULT,app.px(1440),app.px(850),nullptr,nullptr,instance,&app);if(!w){CoUninitialize();return 1;}if(testing) {
     int result=1;
     try {result=editorInteraction(app);}
     catch(const std::exception& ex){std::fprintf(stderr,"Win32 editor test: %s\n",ex.what());}

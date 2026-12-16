@@ -111,10 +111,15 @@ int editorInteraction(App& app) {
     checkState(readFile(path)==rooms&&readFile(dir/"project.json.corrupt")=="broken"&&
                readFile(backup)==rooms&&!fs::exists(dir/"project.json.part"),"Preserve corrupt copy");
     const auto layoutCheck=[&](int logicalWidth) {
-        MoveWindow(app.win,0,0,app.px(logicalWidth),app.px(825),FALSE);
-        app.layout();
+        // A desktop may constrain the top-level window. Test the actual
+        // child HWNDs at exact client widths, independently of its work area.
+        app.layoutClient(logicalWidth,780);
         RECT viewport{};
         GetWindowRect(app.view,&viewport);
+        std::printf("Client %d DIP, viewport %ld px at %d dpi\n",
+                    logicalWidth,viewport.right-viewport.left,app.dpi);
+        checkState(std::abs(viewport.right-viewport.left-app.px(logicalWidth-602))<=1,
+                   "Viewport width");
         std::vector<RECT> seen;
         for(int id:{STYLE_PREV,STYLE_LIST,STYLE_NEXT,STYLE_LEVEL,STYLE_COMPARE}){
             RECT box{};
@@ -129,8 +134,11 @@ int editorInteraction(App& app) {
         }
         return seen.back().top>seen.front().bottom;
     };
-    checkState(layoutCheck(1130),"Compact layout");
-    checkState(!layoutCheck(1440),"Wide layout");
+    checkState(layoutCheck(1114),"Compact layout");
+    checkState(layoutCheck(1157),"Bar just below breakpoint");
+    checkState(!layoutCheck(1158),"Bar at breakpoint");
+    checkState(!layoutCheck(1424),"Wide layout");
+    app.layout();
     checkState(app.render->hasEffects(),"No style post-process pipeline");
     app.selected=initialDesk.id;
     app.refresh(true);
