@@ -17,7 +17,39 @@ std::string narrow(std::wstring_view s){if(s.empty())return {};int n=WideCharToM
 std::wstring get(HWND h){int n=GetWindowTextLengthW(h);std::wstring s(n+1,L'\0');GetWindowTextW(h,s.data(),n+1);s.resize(n);return s;}
 void set(HWND h,std::wstring_view s){SetWindowTextW(h,std::wstring(s).c_str());}
 std::wstring reason(std::string_view e){if(e=="object limit")return L"家具数の上限です。整理するか新しい部屋を作成してください。";if(e=="part limit")return L"部品数の上限です。家具を簡略化するか別室へ。";if(e=="outside room")return L"部屋の境界・高さを超えています。";if(e=="overlap")return L"他の家具と重なっています。";if(e=="stale selection")return L"対象の家具が変更されました。";return wide(e);}
-void atomicSave(const fs::path&p,const Project&project){if(p.has_parent_path())fs::create_directories(p.parent_path());auto tmp=p;tmp+=L".part";auto bak=p;bak+=L".bak";auto s=dump(toJson(project));if(s.size()>20*1024*1024)throw std::runtime_error("save exceeds 20 MiB");fromJson(Parser(s).parse());writeFile(tmp,s);if(fs::exists(p)){bool valid=true;try{fromJson(Parser(readFile(p)).parse());}catch(...){valid=false;}if(!valid){bak=p;bak+=L".corrupt";}if(!CopyFileW(p.c_str(),bak.c_str(),FALSE)){fs::remove(tmp);throw std::runtime_error("backup failed");}}if(!MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){fs::remove(tmp);throw std::runtime_error("save replace failed");}}
+void atomicSave(const fs::path& path,const Project& project) {
+    const auto bytes=dump(toJson(project));
+    if(bytes.size()>20*1024*1024)throw std::runtime_error("save exceeds 20 MiB");
+    fromJson(Parser(bytes).parse());
+    if(path.has_parent_path())fs::create_directories(path.parent_path());
+    const bool exists=fs::exists(path);
+    fs::path backup=path;
+    if(exists){
+        bool valid=false;
+        try {
+            auto previous=readFile(path);
+            // Autosave, Ctrl+S and exit may all save the same snapshot. Keep
+            // the previous distinct generation available for recovery.
+            if(previous==bytes)return;
+            fromJson(Parser(previous).parse());
+            valid=true;
+        } catch(const std::exception&) {}
+        backup+=valid?L".bak":L".corrupt";
+    }
+    auto tmp=path;
+    tmp+=L".part";
+    try {
+        writeFile(tmp,bytes);
+        if(exists&&!CopyFileW(path.c_str(),backup.c_str(),FALSE))
+            throw std::runtime_error("backup failed");
+        if(!MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+            throw std::runtime_error("save replace failed");
+    } catch(...) {
+        std::error_code ec;
+        fs::remove(tmp,ec);
+        throw;
+    }
+}
 enum Id{ROOMS=101,ITEMS,ROOM_NAME,SIZE,NEW_ROOM,DUP_ROOM,DEL_ROOM,FREE_MODE,PROMPT,GENERATE,OTHER,NEW_ITEM,DUP,DELETE_ITEM,MOVE,ROT_L,ROT_R,SCALE_UP,SCALE_DOWN,CONFIRM,CANCEL,UNDO,REDO,SAVE,LOAD,EXPORT,RESET,GRID,AI_MODE,INSTALL,STOP,NAME,RENAME,COPY_ROOM,STATUS,MOVE_LEFT,MOVE_RIGHT,MOVE_UP,MOVE_DOWN};
 struct Async{
  std::thread thread;std::atomic_bool cancel{false},done{false};std::atomic_uint64_t progress{0};std::optional<Item> result;std::string error;bool installing=false;int target=0,room=0;~Async(){cancel=true;if(thread.joinable())thread.join();}
@@ -32,7 +64,7 @@ struct App{
     Vec oldPosition{};
  };
  std::optional<Pointer> pointer;
- std::unique_ptr<Async> job;bool dirty=false,drawing=true,dpiLayout=false,recoveryMode=false;POINT last{};int drag=0;bool testMode=false;std::wstring loadedPrompt;int dpi=96;std::chrono::steady_clock::time_point changed=std::chrono::steady_clock::now();
+ std::unique_ptr<Async> job;bool dirty=false,drawing=true,dpiLayout=false,recoveryMode=false;POINT last{};int drag=0;bool testMode=false;fs::path testSaveDir;std::wstring loadedPrompt;int dpi=96;std::chrono::steady_clock::time_point changed=std::chrono::steady_clock::now();
  App(HINSTANCE h,bool testing=false):inst(h),testMode(testing){bg=CreateSolidBrush(RGB(24,33,38));panel=CreateSolidBrush(RGB(38,48,54));}
  ~App(){job.reset();render.reset();if(font)DeleteObject(font);if(titleFont)DeleteObject(titleFont);if(bg)DeleteObject(bg);if(panel)DeleteObject(panel);}
  HWND ctrl(const wchar_t* cls,const wchar_t* text,DWORD style,int id,DWORD ex=0){HWND h=CreateWindowExW(ex,cls,text,WS_CHILD|WS_VISIBLE|style,0,0,1,1,win,(HMENU)INT_PTR(id),inst,nullptr);if(!h)throw std::runtime_error("control creation");if(id)c[id]=h;else labels.push_back(h);return h;}
@@ -48,7 +80,7 @@ struct App{
  button(UNDO,L"元に戻す");button(REDO,L"やり直す");button(SAVE,L"保存");button(LOAD,L"読込");button(EXPORT,L"書出");button(RESET,L"視点リセット");button(GRID,L"グリッド");
  ctrl(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,AI_MODE);SendMessageW(c[AI_MODE],CB_ADDSTRING,0,LPARAM(L"デモ生成（AIなし）"));SendMessageW(c[AI_MODE],CB_ADDSTRING,0,LPARAM(L"Qwen ローカル"));SendMessageW(c[AI_MODE],CB_SETCURSEL,0,0);button(INSTALL,L"Qwenモデル導入");button(STOP,L"処理を取消");ctrl(L"STATIC",L"",SS_LEFT,STATUS);
  view=CreateWindowExW(0,L"PRView",L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|WS_TABSTOP,0,0,1,1,win,nullptr,inst,this);if(!view)throw std::runtime_error("viewport");fonts();layout();
- if(!testMode){try{auto p=dataFolder()/"project.json";if(fs::exists(p)){try{e.replace(fromJson(Parser(readFile(p)).parse()));}catch(...){auto b=p;b+=L".bak";if(!fs::exists(b))throw;e.replace(fromJson(Parser(readFile(b)).parse()));status(L"バックアップから復元しました。");}}}catch(...){recoveryMode=true;status(L"保存データを読み込めませんでした。別の復旧ファイルへ保存します。");}}
+ if(!testMode)restore();
  render=std::make_unique<Renderer>();render->init(view,testMode);refresh(true);if(get(c[STATUS]).empty())status(L"家具をクリックしてプロンプトを表示  ·  左ドラッグで移動  ·  右ドラッグで旋回  ·  ホイールでズーム");
  if(!testMode)SetTimer(win,1,30,nullptr);}
  int px(int n){return MulDiv(n,dpi,96);}
@@ -187,7 +219,35 @@ struct App{
  if(!hasRuntime()){status(L"推論用ファイルが見つかりません。配布版をフォルダごと展開してください。");return;}
  if(MessageBoxW(win,L"Qwen2.5-0.5B Instruct（Apache-2.0）を検証し、必要な場合は Hugging Face から約491 MBを取得します。\n\n完了後はQwenで生成します。デモにも戻せます。続行しますか？",L"モデル導入",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;job=std::make_unique<Async>();auto*j=job.get();j->installing=true;j->thread=std::thread([j]{try{installModel(j->cancel,j->progress);}catch(const std::exception&x){j->error=x.what();}j->done=true;});refresh(false);status(L"モデルを取得中…");}
  void adjust(float x,float z,float yaw,float scale){if(!preview){if(auto*i=item()){preview=*i;replaceId=i->id;}else return;}preview->x+=x;preview->z+=z;preview->yaw=std::fmod(preview->yaw+yaw+2*pi,2*pi);preview->scale=std::clamp(preview->scale+scale,.4f,1.8f);refresh(false);previewStatus();SetFocus(view);}
- void save(bool report=true){atomicSave(dataFolder()/(recoveryMode?"project-recovery.json":"project.json"),e.project);dirty=false;if(report)status(L"保存しました。");}
+ fs::path saveDir()const {
+    if(!testMode)return dataFolder();
+    if(testSaveDir.empty())throw std::runtime_error("missing test sandbox");
+    return testSaveDir;
+ }
+ void restore() {
+    recoveryMode=false;
+    try {
+        auto path=saveDir()/"project.json";
+        auto backup=path;
+        backup+=L".bak";
+        if(!fs::exists(path)&&!fs::exists(backup))return;
+        try {
+            e.replace(fromJson(Parser(readFile(path)).parse()));
+        } catch(const std::exception&) {
+            e.replace(fromJson(Parser(readFile(backup)).parse()));
+            status(L"バックアップから復元しました。");
+        }
+        dirty=false;
+    } catch(const std::exception&) {
+        recoveryMode=true;
+        status(L"セーブを復元できませんでした。元データを残して project-recovery.json に保存します。");
+    }
+ }
+ void save(bool report=true) {
+    atomicSave(saveDir()/(recoveryMode?"project-recovery.json":"project.json"),e.project);
+    dirty=false;
+    if(report)status(preview?L"確定済みの家具を保存しました。配置候補は保存されません。":L"保存しました。");
+ }
  std::optional<fs::path> chooseFile(bool write){wchar_t name[32768]=L"";OPENFILENAMEW d{};d.lStructSize=sizeof(d);d.hwndOwner=win;d.lpstrFilter=L"Prompt Room project (*.json)\0*.json\0All files\0*.*\0\0";d.lpstrFile=name;d.nMaxFile=32768;d.lpstrDefExt=L"json";d.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|(write?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);if(write?GetSaveFileNameW(&d):GetOpenFileNameW(&d))return fs::path(name);return {};}
  void command(int id,int code){if(id==ROOMS&&code==LBN_SELCHANGE){int k=int(SendMessageW(c[ROOMS],LB_GETCURSEL,0,0));if(k>=0&&k<int(e.project.rooms.size())&&k!=e.project.active&&!job&&!preview&&allowDiscard()){e.project.active=k;selected=0;mark();refresh(true);render->camera={};}else refresh(false);return;}if(id==ITEMS&&code==LBN_SELCHANGE){int k=int(SendMessageW(c[ITEMS],LB_GETCURSEL,0,0));if(k>=0&&k<int(e.room().items.size()))select(e.room().items[k].id);return;}if(id==AI_MODE&&code==CBN_SELCHANGE){refresh(false);return;}if(code!=BN_CLICKED)return;
  if(id==STOP&&job){job->cancel=true;status(L"処理を取り消しています…");return;}if(id==SAVE){save();return;}if(id==EXPORT){if(auto p=chooseFile(true)){atomicSave(*p,e.project);status(L"書き出しました。");}return;}if(id==GRID){render->grid=!render->grid;return;}if(id==RESET){render->camera={};return;}if(job)return;
@@ -333,7 +393,7 @@ struct App{
     case WM_KEYDOWN:key(w);break;
     }
  }
- bool close(){if(job){if(MessageBoxW(win,L"処理を取り消して終了しますか？",L"終了",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return false;job->cancel=true;job.reset();}if(preview&&MessageBoxW(win,L"未確定の家具を取り消して終了しますか？",L"終了",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return false;try{save(false);}catch(const std::exception&x){if(MessageBoxW(win,(L"保存に失敗： "+wide(x.what())+L"\n保存せず終了しますか？").c_str(),L"保存失敗",MB_YESNO|MB_ICONERROR|MB_DEFBUTTON2)!=IDYES)return false;}return true;}
+ bool close(){if(job){if(MessageBoxW(win,L"処理を取り消して終了しますか？",L"終了",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return false;job->cancel=true;job.reset();}if(preview&&MessageBoxW(win,L"未確定の家具を取り消して終了しますか？",L"終了",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return false;try{save(false);}catch(const std::exception&x){if(testMode)throw;if(MessageBoxW(win,(L"保存に失敗： "+wide(x.what())+L"\n保存せず終了しますか？").c_str(),L"保存失敗",MB_YESNO|MB_ICONERROR|MB_DEFBUTTON2)!=IDYES)return false;}return true;}
 };
 LRESULT CALLBACK viewProc(HWND h,UINT m,WPARAM w,LPARAM l){auto*a=reinterpret_cast<App*>(GetWindowLongPtrW(h,GWLP_USERDATA));if(m==WM_NCCREATE){a=static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);SetWindowLongPtrW(h,GWLP_USERDATA,LONG_PTR(a));}if(a){try{switch(m){case WM_ERASEBKGND:return 1;case WM_LBUTTONDOWN:case WM_LBUTTONUP:case WM_RBUTTONDOWN:case WM_RBUTTONUP:case WM_MBUTTONDOWN:case WM_MBUTTONUP:case WM_CAPTURECHANGED:case WM_CANCELMODE:case WM_KILLFOCUS:case WM_MOUSEMOVE:case WM_MOUSEWHEEL:case WM_KEYDOWN:a->mouse(m,w,l);return 0;case WM_GETDLGCODE:return DLGC_WANTCHARS|DLGC_WANTARROWS;}}catch(const std::exception&x){a->status(wide(x.what()));}}return DefWindowProcW(h,m,w,l);}
 LRESULT CALLBACK mainProc(HWND h,UINT m,WPARAM w,LPARAM l){auto*a=reinterpret_cast<App*>(GetWindowLongPtrW(h,GWLP_USERDATA));if(m==WM_NCCREATE){a=static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);SetWindowLongPtrW(h,GWLP_USERDATA,LONG_PTR(a));}if(!a)return DefWindowProcW(h,m,w,l);try{switch(m){case WM_CREATE:a->build(h);return 0;case WM_SIZE:if(w!=SIZE_MINIMIZED)a->layout();return 0;case WM_DPICHANGED:a->dpi=HIWORD(w);a->fonts();{auto*r=reinterpret_cast<RECT*>(l);SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);}a->layout();return 0;case WM_GETMINMAXINFO:{auto*p=reinterpret_cast<MINMAXINFO*>(l);p->ptMinTrackSize.x=a->px(1130);p->ptMinTrackSize.y=a->px(690);return 0;}case WM_COMMAND:a->command(LOWORD(w),HIWORD(w));return 0;case WM_TIMER:a->timer();return 0;case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:{HDC dc=HDC(w);SetTextColor(dc,RGB(228,235,231));SetBkColor(dc,m==WM_CTLCOLORSTATIC?RGB(24,33,38):RGB(38,48,54));return LRESULT(m==WM_CTLCOLORSTATIC?a->bg:a->panel);}case WM_CLOSE:if(a->close())DestroyWindow(h);return 0;case WM_DESTROY:KillTimer(h,1);PostQuitMessage(0);return 0;}}catch(const std::exception&x){if(m==WM_CREATE){if(a->testMode){std::fprintf(stderr,"editor startup: %s\n",x.what());return -1;}MessageBoxW(h,wide(x.what()).c_str(),L"初期化エラー",MB_ICONERROR);return -1;}if(a->c.count(STATUS))a->status(L"エラー： "+wide(x.what()));}return DefWindowProcW(h,m,w,l);}

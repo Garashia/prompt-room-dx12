@@ -71,6 +71,45 @@ int editorInteraction(App& app) {
                e.room().items[0].id!=initialDesk.id,"Copy to non-neighboring room");
     app.command(UNDO,0);
     checkState(fingerprint()==rooms,"Undo room copy");
-    std::puts("Win32 click, prompt, drag, draft, cancel, copy and undo passed");
+    // Exercise the application's actual timer, manual save, normal exit and
+    // startup restore paths without touching LocalAppData/project.json.
+    auto dir=fs::temp_directory_path()/("pr-save-"+std::to_string(GetCurrentProcessId()));
+    checkState(fs::create_directory(dir),"Create fresh test sandbox");
+    struct Cleanup {
+        fs::path path;
+        ~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}
+    } cleanup{dir};
+    app.testSaveDir=dir;
+    const auto path=dir/"project.json";
+    const auto backup=dir/"project.json.bak";
+    app.mark();
+    app.timer();
+    checkState(!fs::exists(path),"Autosave debounce");
+    app.changed-=std::chrono::seconds(3);
+    app.timer();
+    checkState(!app.dirty&&readFile(path)==rooms,"Autosave to disk");
+    app.select(initialDesk.id);
+    set(app.c[PROMPT],L"赤いランプ");
+    app.command(GENERATE,0);
+    checkState(app.preview&&app.replaceId==initialDesk.id,"Regenerate preview");
+    app.command(SAVE,0);
+    checkState(readFile(path)==rooms&&!fs::exists(backup),"Never save preview");
+    key(VK_RETURN);
+    checkState(!app.preview&&app.dirty&&app.item()&&app.item()->prompt=="赤いランプ",
+               "Confirm replacement");
+    const auto latest=fingerprint();
+    app.command(SAVE,0);
+    checkState(readFile(path)==latest&&readFile(backup)==rooms,"Manual save and backup");
+    checkState(app.close()&&readFile(backup)==rooms,"Exit keeps last distinct backup");
+    e.replace(initial());
+    app.restore();
+    checkState(fingerprint()==latest&&!app.recoveryMode,"Reload rooms and prompts");
+    writeFile(path,"broken");
+    app.restore();
+    checkState(fingerprint()==rooms&&!app.recoveryMode,"Restore from backup");
+    app.save(false);
+    checkState(readFile(path)==rooms&&readFile(dir/"project.json.corrupt")=="broken"&&
+               readFile(backup)==rooms&&!fs::exists(dir/"project.json.part"),"Preserve corrupt copy");
+    std::puts("Win32 editor, autosave, preview, reload and backup recovery passed");
     return 0;
 }
