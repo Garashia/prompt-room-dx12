@@ -33,6 +33,12 @@ if(WIN32)
   if(MSVC)
     target_compile_options(PromptRoomDX12 PRIVATE /utf-8 /W4 /permissive- /EHsc)
   endif()
+  # Explicit docs target only. No screenshot code or fonts enter the game package.
+  add_executable(ReadmeScreens EXCLUDE_FROM_ALL tools/ReadmeScreens.cpp)
+  target_include_directories(ReadmeScreens PRIVATE $<TARGET_PROPERTY:PromptRoomDX12,INCLUDE_DIRECTORIES>)
+  target_compile_definitions(ReadmeScreens PRIVATE $<TARGET_PROPERTY:PromptRoomDX12,COMPILE_DEFINITIONS>)
+  target_compile_options(ReadmeScreens PRIVATE $<TARGET_PROPERTY:PromptRoomDX12,COMPILE_OPTIONS>)
+  target_link_libraries(ReadmeScreens PRIVATE $<TARGET_PROPERTY:PromptRoomDX12,LINK_LIBRARIES> windowscodecs)
   add_custom_command(TARGET PromptRoomDX12 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:PromptRoomDX12>/assets"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/assets/furniture.gbnf" "$<TARGET_FILE_DIR:PromptRoomDX12>/assets/furniture.gbnf"
