@@ -108,8 +108,14 @@ void editor(App& app,const char* name) {
 }
 void photograph(App& app) {
     fs::create_directories(output);
+    // Single-line edits and drop-downs test ancestor visibility in WM_PRINT.
+    // Show only the capture window, off-screen, without activating it.
+    if(!SetWindowPos(app.win,nullptr,GetSystemMetrics(SM_XVIRTUALSCREEN)-app.px(width)-50,
+          GetSystemMetrics(SM_YVIRTUALSCREEN),app.px(width),app.px(height),
+          SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW))throw std::runtime_error("Editor layout");
     ensureJapanese(app);
     app.layoutClient(width,height);
+    UpdateWindow(app.win);
     auto& render=*app.render;
     if(!render.hasEffects())throw std::runtime_error(render.effectFailure());
     app.e.replace(fromJson(Parser(readFile("examples/starlight.json")).parse()));
@@ -170,9 +176,9 @@ int main() {
         parent.lpfnWndProc=mainProc;parent.lpszClassName=L"PRMain";parent.hbrBackground=app.bg;
         if(!RegisterClassW(&child)||!RegisterClassW(&parent))throw std::runtime_error("Window registration");
         HWND window=CreateWindowExW(WS_EX_CONTROLPARENT,L"PRMain",L"Prompt Room DX12",
-            WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,width,height,
+            WS_POPUP|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,width,height,
             nullptr,nullptr,instance,&app);
-        if(!window)throw std::runtime_error("Hidden editor");
+        if(!window)throw std::runtime_error("Capture editor");
         photograph(app);
         DestroyWindow(window);
         result=0;

@@ -161,7 +161,7 @@ struct App{
     SetFocus(view);
  }
  void build(HWND h){
- win=h;dpi=GetDpiForWindow(win);heading=label(L"PROMPT ROOM   /   家具工房");roomInfo=label(L"部屋");itemInfo=label(L"家具");promptInfo=label(L"家具をつくる");modeInfo=label(L"デモ生成");
+ win=h;dpi=GetDpiForWindow(win);heading=label(L"PROMPT ROOM / 家具工房");roomInfo=label(L"部屋");itemInfo=label(L"家具");promptInfo=label(L"家具をつくる");modeInfo=label(L"デモ生成");
  ctrl(L"LISTBOX",L"",WS_BORDER|WS_VSCROLL|LBS_NOTIFY|WS_TABSTOP,ROOMS);edit(ROOM_NAME,L"新しい部屋");ctrl(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,SIZE);for(auto s:{L"S  6×6m",L"M  10×10m",L"L  14×14m"})SendMessageW(c[SIZE],CB_ADDSTRING,0,LPARAM(s));SendMessageW(c[SIZE],CB_SETCURSEL,1,0);
  button(NEW_ROOM,L"＋ 部屋作成");button(DUP_ROOM,L"部屋を複製");button(DEL_ROOM,L"部屋を削除");ctrl(L"BUTTON",L"自由配置（重複可）",BS_AUTOCHECKBOX|WS_TABSTOP,FREE_MODE);ctrl(L"LISTBOX",L"",WS_BORDER|WS_VSCROLL|LBS_NOTIFY|WS_TABSTOP,ITEMS);
  edit(PROMPT,L"",true);SendMessageW(c[PROMPT],EM_SETLIMITTEXT,500,0);button(GENERATE,L"家具を生成");button(OTHER,L"別家具として生成");button(NEW_ITEM,L"＋ 新規家具");edit(NAME,L"");SendMessageW(c[NAME],EM_SETLIMITTEXT,80,0);button(RENAME,L"名前変更");button(DUP,L"複製");button(DELETE_ITEM,L"削除");button(COPY_ROOM,L"他室へコピー");button(MOVE,L"配置移動");button(ROT_L,L"↶ 45°");button(ROT_R,L"↷ 45°");button(SCALE_DOWN,L"縮小");button(SCALE_UP,L"拡大");button(MOVE_LEFT,L"←");button(MOVE_RIGHT,L"→");button(MOVE_UP,L"↑");button(MOVE_DOWN,L"↓");button(CONFIRM,L"配置／置換を確定");button(CANCEL,L"取消");
