@@ -15,5 +15,38 @@ int main(){
  auto q=modelItem(R"({"name":"chair","parts":[{"shape":"box","size":[1,1,1],"position":[0,0,0],"color":"#5188aa"}]})","chair");assert(q.source=="qwen-local");assert(bounds(q).lo.y==0);
  for(auto malformed:{"{\"x\":NaN}","{\"x\":1,\"x\":2}","[1,]","{\"a\":1}x"}){bool fail=false;try{Parser(malformed).parse();}catch(...){fail=true;}assert(fail);}
  bool fail=false;try{modelItem(R"({"name":"x","parts":[{"shape":"script","size":[1,1,1],"position":[0,0,0],"color":"#ffffff"}]})","x");}catch(...){fail=true;}assert(fail);
+
+ // A non-central grab, free drag and fine grid must not mutate the source.
+ Item saved = demo("赤い椅子");
+ saved.x = 1; saved.z = -2; saved.id=5;
+ auto grip = Grab::start(saved, {1.2f,0,-1.8f});
+ auto ghost = saved;
+ grip.update(ghost,{2.34f,0,0},0.5f);
+ assert(ghost.x == 2 && ghost.z == 0);
+ grip.update(ghost,{2.34f,0,0},0.1f);
+ assert(std::abs(ghost.x-2.1f)<0.001f && std::abs(ghost.z+0.2f)<0.001f);
+ grip.update(ghost,{2.34f,0,0},0);
+ assert(std::abs(ghost.x-2.14f)<0.001f && saved.x==1 && saved.z==-2);
+ // Copy across non-adjacent rooms, undo/redo, bad destination, full budget.
+ Editor copies;
+ assert(copies.newRoom("second",1));
+ assert(copies.newRoom("third",0));
+ copies.project.active=0;
+ auto fingerprint=dump(toJson(copies.project));
+ auto candidate=copies.room().items.at(2);
+ auto sourceID=candidate.id;
+ candidate.x=0;candidate.z=0;
+ assert(hasCapacity(copies.project.rooms[2],candidate));
+ assert(copies.commitTo(8,candidate)=="stale selection");
+ assert(copies.commitTo(2,candidate,sourceID)=="stale selection");
+ assert(dump(toJson(copies.project))==fingerprint);
+ assert(copies.commitTo(2,candidate).empty());
+ assert(copies.project.active==2 && copies.room().items[0].id!=sourceID);
+ assert(copies.project.rooms[0].items.at(2).id==sourceID);
+ assert(copies.undo() && dump(toJson(copies.project))==fingerprint);
+ assert(copies.redo() && copies.project.active==2 && copies.room().items.size()==1);
+ assert(!hasCapacity(m,candidate) && !hasCapacity(b,candidate));
+ assert(copies.commitTo(2,candidate)=="overlap");
+ assert(copies.undo() && dump(toJson(copies.project))==fingerprint);
  std::cout<<"core tests passed\n";
 }

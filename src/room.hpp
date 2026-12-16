@@ -25,7 +25,7 @@ inline Bounds bounds(const Item&i){Bounds b;for(const auto&p:i.parts)for(int x:{
 inline void ground(Item&i){auto b=bounds(i);float d=b.lo.y/i.scale;for(auto&p:i.parts)p.pos.y-=d;}
 inline bool overlap(const Bounds&a,const Bounds&b){constexpr float ep=.002f;return a.lo.x<b.hi.x-ep&&a.hi.x>b.lo.x+ep&&a.lo.y<b.hi.y-ep&&a.hi.y>b.lo.y+ep&&a.lo.z<b.hi.z-ep&&a.hi.z>b.lo.z+ep;}
 inline bool vecRange(Vec v,float a,float b){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&v.x>=a&&v.x<=b&&v.y>=a&&v.y<=b&&v.z>=a&&v.z<=b;}
-inline bool validPart(const Part&p){const std::set<std::string> shapes={"box","sphere","cylinder","cone","torus","icosahedron"};return shapes.count(p.shape)&&vecRange(p.size,.05f,4)&&vecRange(p.pos,-4,8)&&vecRange(p.rot,-6.3f,6.3f)&&p.color<=0xffffff;}
+inline bool validPart(const Part&p){static const std::set<std::string> shapes={"box","sphere","cylinder","cone","torus","icosahedron"};return shapes.count(p.shape)&&vecRange(p.size,.05f,4)&&vecRange(p.pos,-4,8)&&vecRange(p.rot,-6.3f,6.3f)&&p.color<=0xffffff;}
 inline std::string validate(const Room&r,const Item&i,int excluded=0){if(r.type<0||r.type>2)return "invalid room";auto t=types[r.type];int existing=0,parts=0;bool matched=!excluded;for(auto&o:r.items){if(o.id==excluded){matched=true;continue;}++existing;parts+=int(o.parts.size());}if(!matched)return "stale selection";if(i.parts.empty()||i.parts.size()>32||!std::all_of(i.parts.begin(),i.parts.end(),validPart)||i.name.empty()||i.name.size()>320||i.prompt.size()>2000||!std::isfinite(i.x)||!std::isfinite(i.z)||!std::isfinite(i.yaw)||i.yaw<0||i.yaw>2*pi+.001f||!std::isfinite(i.scale)||i.scale<.4f||i.scale>1.8f)return "invalid furniture";if(existing+1>t.objects)return "object limit";if(parts+int(i.parts.size())>t.parts)return "part limit";auto b=bounds(i);float h=t.width*.5f;if(b.lo.x<-h-.001f||b.hi.x>h+.001f||b.lo.z<-h-.001f||b.hi.z>h+.001f||b.lo.y<-.002f||b.hi.y>t.height+.001f)return "outside room";if(!r.free)for(auto&o:r.items)if(o.id!=excluded&&overlap(b,bounds(o)))return "overlap";return "";}
 inline bool findSpace(const Room&r,Item&i,int excluded=0){float h=types[r.type].width/2;float ox=i.x,oz=i.z;for(float d=0;d<=h*2;d+=.5f)for(float z=-d;z<=d;z+=.5f)for(float x=-d;x<=d;x+=.5f){if(std::abs(x)<d&&std::abs(z)<d)continue;i.x=ox+x;i.z=oz+z;if(validate(r,i,excluded).empty())return true;}i.x=ox;i.z=oz;return false;}
 inline Part part(std::string shape,Vec size,Vec pos,uint32_t color,Vec rot={},bool glow=false){return {std::move(shape),size,pos,rot,color,glow};}
@@ -48,5 +48,124 @@ inline Json partJson(const Part&p){std::ostringstream s;s<<'#'<<std::hex<<std::s
 inline Item modelItem(std::string_view output,std::string prompt){if(output.size()>65536)throw std::runtime_error("model output too long");Json j=Parser(output).parse();for(auto&[k,v]:j.obj())if(k!="name"&&k!="parts"&&k!="description")throw std::runtime_error("unknown model field");Item i;i.name=bounded(j.at("name"),320);i.prompt=std::move(prompt);i.source="qwen-local";auto&a=j.at("parts").arr();if(a.empty()||a.size()>32)throw std::runtime_error("part count");for(auto&v:a){for(auto&[k,q]:v.obj())if(k!="shape"&&k!="size"&&k!="position"&&k!="rotation"&&k!="color"&&k!="glow")throw std::runtime_error("unknown part field");auto p=parsePart(v);if(!vecRange(p.pos,-4,4))throw std::runtime_error("position");i.parts.push_back(p);}ground(i);return i;}
 inline Json toJson(const Project&p){Json::Array rooms;for(auto&r:p.rooms){Json::Array items;for(auto&i:r.items){Json::Array parts;for(auto&part:i.parts)parts.push_back(partJson(part));items.emplace_back(Json::Object{{"id",i.id},{"name",i.name},{"prompt",i.prompt},{"source",i.source},{"parts",parts},{"x",double(i.x)},{"z",double(i.z)},{"yaw",double(i.yaw)},{"scale",double(i.scale)}});}rooms.emplace_back(Json::Object{{"id",r.id},{"type",r.type},{"name",r.name},{"free",r.free},{"items",items}});}return Json::Object{{"schemaVersion",1},{"nextId",p.nextId},{"active",p.active},{"rooms",rooms}};}
 inline Project fromJson(const Json&j){if(integer(j.at("schemaVersion"),1,1)!=1)throw std::runtime_error("version");Project p;p.nextId=integer(j.at("nextId"),1,100000000);auto&rs=j.at("rooms").arr();if(rs.empty()||rs.size()>12)throw std::runtime_error("room count");p.active=integer(j.at("active"),0,int(rs.size()-1));std::set<int> ids;for(auto&jr:rs){Room r;r.id=integer(jr.at("id"),1,p.nextId-1);if(!ids.insert(r.id).second)throw std::runtime_error("duplicate id");r.type=integer(jr.at("type"),0,2);r.name=bounded(jr.at("name"),192);r.free=jr.at("free").boolean();auto&items=jr.at("items").arr();if(items.size()>size_t(types[r.type].objects))throw std::runtime_error("too many furniture");for(auto&ji:items){Item i;i.id=integer(ji.at("id"),1,p.nextId-1);if(!ids.insert(i.id).second)throw std::runtime_error("duplicate id");i.name=bounded(ji.at("name"),320);i.prompt=ji.at("prompt").str();i.source=bounded(ji.at("source"),30);if(i.source!="demo"&&i.source!="qwen-local"&&i.source!="import")throw std::runtime_error("source");i.x=float(ji.at("x").num());i.z=float(ji.at("z").num());i.yaw=float(ji.at("yaw").num());i.scale=float(ji.at("scale").num());auto&a=ji.at("parts").arr();if(a.empty()||a.size()>32)throw std::runtime_error("part count");for(auto&v:a)i.parts.push_back(parsePart(v));auto err=validate(r,i);if(!err.empty())throw std::runtime_error(err);r.items.push_back(i);}p.rooms.push_back(r);}return p;}
-class Editor{std::deque<Project> undo_,redo_;public:Project project=initial();Room&room(){return project.rooms.at(project.active);}const Room&room()const{return project.rooms.at(project.active);}void replace(Project p){project=std::move(p);undo_.clear();redo_.clear();}void checkpoint(){undo_.push_back(project);if(undo_.size()>50)undo_.pop_front();redo_.clear();}bool undo(){if(undo_.empty())return false;redo_.push_back(project);project=std::move(undo_.back());undo_.pop_back();return true;}bool redo(){if(redo_.empty())return false;undo_.push_back(project);project=std::move(redo_.back());redo_.pop_back();return true;}bool newRoom(std::string name,int t){if(project.rooms.size()>=12||t<0||t>2||name.empty()||name.size()>192)return false;checkpoint();Room r;r.id=project.nextId++;r.type=t;r.name=std::move(name);project.rooms.push_back(std::move(r));project.active=int(project.rooms.size()-1);return true;}bool deleteRoom(){if(project.rooms.size()==1)return false;checkpoint();project.rooms.erase(project.rooms.begin()+project.active);project.active=std::min(project.active,int(project.rooms.size()-1));return true;}bool cloneRoom(){if(project.rooms.size()>=12)return false;checkpoint();Room r=room();r.id=project.nextId++;r.name="Copy "+clipUtf8(r.name,180);for(auto&i:r.items)i.id=project.nextId++;project.rooms.push_back(std::move(r));project.active=int(project.rooms.size()-1);return true;}std::string commit(Item i,int replaceId=0){auto err=validate(room(),i,replaceId);if(!err.empty())return err;checkpoint();if(replaceId){i.id=replaceId;for(auto&o:room().items)if(o.id==replaceId){o=std::move(i);break;}}else{i.id=project.nextId++;room().items.push_back(std::move(i));}return "";}bool erase(int id){auto&items=room().items;auto pos=std::find_if(items.begin(),items.end(),[&](auto&i){return i.id==id;});if(pos==items.end())return false;checkpoint();items.erase(pos);return true;}};
+// UI coordinates are mapped onto the floor before snapping. A held object
+// keeps its grab offset instead of jumping to its centre when a drag starts.
+inline Vec snapPosition(Vec position, float step) {
+    if (step <= 0) return position;
+    return {std::round(position.x/step)*step, 0, std::round(position.z/step)*step};
+}
+
+struct Grab {
+    int id = 0;
+    Vec offset{};
+    static Grab start(const Item& item, Vec floor) {
+        return {item.id, {item.x - floor.x, 0, item.z - floor.z}};
+    }
+    void update(Item& candidate, Vec floor, float step) const {
+        Vec position = snapPosition(floor + offset, step);
+        candidate.x = position.x;
+        candidate.z = position.z;
+    }
+};
+
+inline bool hasCapacity(const Room& room, const Item& item) {
+    auto t = types[room.type];
+    return int(room.items.size()) < t.objects &&
+           partCount(room) + int(item.parts.size()) <= t.parts;
+}
+
+class Editor {
+    std::deque<Project> undo_,redo_;
+public:
+    Project project=initial();
+    Room& room() { return project.rooms.at(project.active); }
+    const Room& room() const { return project.rooms.at(project.active); }
+    void replace(Project p) {
+        project=std::move(p);
+        undo_.clear();
+        redo_.clear();
+    }
+    void checkpoint() {
+        undo_.push_back(project);
+        if(undo_.size()>50) undo_.pop_front();
+        redo_.clear();
+    }
+    bool canUndo() const { return !undo_.empty(); }
+    bool canRedo() const { return !redo_.empty(); }
+    bool undo() {
+        if(!canUndo()) return false;
+        redo_.push_back(project);
+        project=std::move(undo_.back());
+        undo_.pop_back();
+        return true;
+    }
+    bool redo() {
+        if(!canRedo()) return false;
+        undo_.push_back(project);
+        project=std::move(redo_.back());
+        redo_.pop_back();
+        return true;
+    }
+    bool newRoom(std::string name,int t) {
+        if(project.rooms.size()>=12||t<0||t>2||name.empty()||name.size()>192)return false;
+        checkpoint();
+        Room r;
+        r.id=project.nextId++;
+        r.type=t;
+        r.name=std::move(name);
+        project.rooms.push_back(std::move(r));
+        project.active=int(project.rooms.size()-1);
+        return true;
+    }
+    bool deleteRoom() {
+        if(project.rooms.size()==1) return false;
+        checkpoint();
+        project.rooms.erase(project.rooms.begin()+project.active);
+        project.active=std::min(project.active,int(project.rooms.size()-1));
+        return true;
+    }
+    bool cloneRoom() {
+        if(project.rooms.size()>=12) return false;
+        checkpoint();
+        Room r=room();
+        r.id=project.nextId++;
+        r.name="Copy "+clipUtf8(r.name,180);
+        for(auto& i:r.items) i.id=project.nextId++;
+        project.rooms.push_back(std::move(r));
+        project.active=int(project.rooms.size()-1);
+        return true;
+    }
+    std::string commit(Item i,int replaceId=0) {
+        return commitTo(project.active,std::move(i),replaceId);
+    }
+    // Previewing a room transfer does not modify project.active. One undo
+    // restores the active room, original selection data and destination items.
+    std::string commitTo(int roomIndex,Item i,int replaceId=0) {
+        if(roomIndex<0 || roomIndex>=int(project.rooms.size()) ||
+           (replaceId && roomIndex!=project.active)) return "stale selection";
+        auto& dst=project.rooms[roomIndex];
+        auto err=validate(dst,i,replaceId);
+        if(!err.empty())return err;
+        checkpoint();
+        if(replaceId) {
+            i.id=replaceId;
+            for(auto& o:dst.items) {
+                if(o.id==replaceId) {o=std::move(i);break;}
+            }
+        } else {
+            i.id=project.nextId++;
+            dst.items.push_back(std::move(i));
+        }
+        project.active=roomIndex;
+        return "";
+    }
+    bool erase(int id) {
+        auto& items=room().items;
+        auto pos=std::find_if(items.begin(),items.end(),[&](auto&i){return i.id==id;});
+        if(pos==items.end())return false;
+        checkpoint();
+        items.erase(pos);
+        return true;
+    }
+};
 }

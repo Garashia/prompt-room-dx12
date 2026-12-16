@@ -51,9 +51,42 @@ public:Camera camera;bool grid=true;Renderer()=default;~Renderer(){try{waitGpu()
  XMMATRIX viewProjection(const Room&r)const{float d=types[r.type].width*2.1f;XMVECTOR center=XMVectorSet(camera.panX,.45f,camera.panZ,1);XMVECTOR eye=XMVectorAdd(center,XMVectorSet(d*std::cos(camera.elev)*std::sin(camera.yaw),d*std::sin(camera.elev),d*std::cos(camera.elev)*std::cos(camera.yaw),0));float width=types[r.type].width*1.65f/camera.zoom;float ar=float(w_)/std::max(1u,h_);float height=width/std::max(ar,.7f);if(ar<1)width=height*ar;return XMMatrixLookAtLH(eye,center,XMVectorSet(0,1,0,0))*XMMatrixOrthographicLH(width,height,.05f,100.f);}
  bool ray(int x,int y,const Room&r,Vec&origin,Vec&dir)const{auto inv=XMMatrixInverse(nullptr,viewProjection(r));auto p=[&](float z){XMFLOAT3 out;XMStoreFloat3(&out,XMVector3TransformCoord(XMVectorSet(2.f*x/w_-1,1-2.f*y/h_,z,1),inv));return Vec{out.x,out.y,out.z};};origin=p(0);dir=norm(p(1)-origin);return std::abs(dir.y)>1e-5f;}
  bool floorPoint(int x,int y,const Room&r,Vec&out)const{Vec a,b;if(!ray(x,y,r,a,b))return false;float t=-a.y/b.y;if(t<0)return false;out=a+b*t;return true;}
- int pick(int x,int y,const Room&r)const{Vec a,b;if(!ray(x,y,r,a,b))return 0;float best=1e9f;int id=0;for(auto&i:r.items){auto v=bounds(i);float lo=0,hi=1e9f;float o[]={a.x,a.y,a.z},d[]={b.x,b.y,b.z},mn[]={v.lo.x,v.lo.y,v.lo.z},mx[]={v.hi.x,v.hi.y,v.hi.z};for(int k=0;k<3;k++){if(std::abs(d[k])<1e-6f){if(o[k]<mn[k]||o[k]>mx[k])hi=-1;continue;}float t=(mn[k]-o[k])/d[k],u=(mx[k]-o[k])/d[k];if(t>u)std::swap(t,u);lo=std::max(lo,t);hi=std::min(hi,u);}if(hi>=lo&&lo<best){best=lo;id=i.id;}}return id;}
+ // Reuse the very same ray for picking placed items and grabbing a preview.
+ static float hitDistance(Vec origin, Vec dir, const Item& i) {
+    auto v=bounds(i);
+    float lo=0,hi=1e9f;
+    float o[]={origin.x,origin.y,origin.z},d[]={dir.x,dir.y,dir.z};
+    float mn[]={v.lo.x,v.lo.y,v.lo.z},mx[]={v.hi.x,v.hi.y,v.hi.z};
+    for(int k=0;k<3;k++) {
+        if(std::abs(d[k])<1e-6f) {
+            if(o[k]<mn[k]||o[k]>mx[k]) return -1;
+            continue;
+        }
+        float t=(mn[k]-o[k])/d[k],u=(mx[k]-o[k])/d[k];
+        if(t>u)std::swap(t,u);
+        lo=std::max(lo,t);
+        hi=std::min(hi,u);
+        if(hi<lo)return -1;
+    }
+    return lo;
+ }
+ bool hits(int x,int y,const Room& r,const Item& i) const {
+    Vec a,b;
+    return ray(x,y,r,a,b)&&hitDistance(a,b,i)>=0;
+ }
+ int pick(int x,int y,const Room& r) const {
+    Vec a,b;
+    if(!ray(x,y,r,a,b))return 0;
+    float best=1e9f;
+    int id=0;
+    for(auto& i:r.items) {
+        float t=hitDistance(a,b,i);
+        if(t>=0&&t<best){best=t;id=i.id;}
+    }
+    return id;
+ }
  void draw(const Room&r,int selected,const std::optional<Item>&preview,int excluded){if(!ready)return;std::vector<Vertex> v;v.reserve(150000);auto t=types[r.type];float w=t.width,h=w/2;box(v,{w,.16f,w},{0,-.09f,0},0xC6B19B);if(grid)for(float a=-h;a<=h+.001f;a+=.5f){box(v,{.012f,.006f,w},{a,.002f,0},0x988C83);box(v,{w,.006f,.012f},{0,.002f,a},0x988C83);}float sx=std::sin(camera.yaw)>0?-1.f:1.f,sz=std::cos(camera.yaw)>0?-1.f:1.f;box(v,{.10f,t.height,w},{sx*(h+.05f),t.height/2,0},0xBEC9C6);box(v,{w,t.height,.10f},{0,t.height/2,sz*(h+.05f)},0xCCD5CC);
- auto drawItem=[&](const Item&i,bool candidate){uint32_t tint=candidate?(validate(r,i,excluded).empty()?0x63C7AB:0xDC7777):0;for(auto&p:i.parts)append(v,p,i,candidate?tint:p.color,p.glow);if(i.id==selected||candidate){auto b=bounds(i);float xl=b.hi.x-b.lo.x,zl=b.hi.z-b.lo.z;uint32_t c=candidate?tint:0xF3CE73;box(v,{xl+.07f,.025f,.04f},{(b.lo.x+b.hi.x)/2,.02f,b.lo.z-.02f},c);box(v,{xl+.07f,.025f,.04f},{(b.lo.x+b.hi.x)/2,.02f,b.hi.z+.02f},c);box(v,{.04f,.025f,zl+.07f},{b.lo.x-.02f,.02f,(b.lo.z+b.hi.z)/2},c);box(v,{.04f,.025f,zl+.07f},{b.hi.x+.02f,.02f,(b.lo.z+b.hi.z)/2},c);}};for(auto&i:r.items)if(!preview||i.id!=excluded)drawItem(i,false);if(preview)drawItem(*preview,true);
+ auto drawItem=[&](const Item&i,bool candidate){uint32_t tint=candidate?(validate(r,i,excluded).empty()?0x30DFB0:0xFF574F):0;for(auto&p:i.parts)append(v,p,i,p.color,p.glow);if(i.id==selected||candidate){auto b=bounds(i);float xl=b.hi.x-b.lo.x,zl=b.hi.z-b.lo.z;uint32_t c=candidate?tint:0xF3CE73;box(v,{xl+.10f,.035f,.075f},{(b.lo.x+b.hi.x)/2,.02f,b.lo.z-.02f},c);box(v,{xl+.10f,.035f,.075f},{(b.lo.x+b.hi.x)/2,.02f,b.hi.z+.02f},c);box(v,{.075f,.035f,zl+.10f},{b.lo.x-.02f,.02f,(b.lo.z+b.hi.z)/2},c);box(v,{.075f,.035f,zl+.10f},{b.hi.x+.02f,.02f,(b.lo.z+b.hi.z)/2},c);}};for(auto&i:r.items)if(!preview||i.id!=excluded)drawItem(i,false);if(preview)drawItem(*preview,true);
  upload(v);check(alloc->Reset());check(cmd->Reset(alloc.Get(),pso.Get()));UINT ix=swap->GetCurrentBackBufferIndex();D3D12_RESOURCE_BARRIER br{};br.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;br.Transition.pResource=rt[ix].Get();br.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;br.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;br.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;cmd->ResourceBarrier(1,&br);auto rtHandle=target(ix),dsHandle=dsv->GetCPUDescriptorHandleForHeapStart();cmd->OMSetRenderTargets(1,&rtHandle,FALSE,&dsHandle);float bg[]={.09f,.13f,.16f,1};cmd->ClearRenderTargetView(rtHandle,bg,0,nullptr);cmd->ClearDepthStencilView(dsHandle,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);D3D12_VIEWPORT vp{0,0,float(w_),float(h_),0,1};D3D12_RECT sc{0,0,LONG(w_),LONG(h_)};cmd->RSSetViewports(1,&vp);cmd->RSSetScissorRects(1,&sc);cmd->SetGraphicsRootSignature(root.Get());XMFLOAT4X4 matrix;XMStoreFloat4x4(&matrix,viewProjection(r));cmd->SetGraphicsRoot32BitConstants(0,16,&matrix,0);cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);D3D12_VERTEX_BUFFER_VIEW bv{vb->GetGPUVirtualAddress(),UINT(v.size()*sizeof(Vertex)),sizeof(Vertex)};cmd->IASetVertexBuffers(0,1,&bv);cmd->DrawInstanced(UINT(v.size()),1,0,0);std::swap(br.Transition.StateBefore,br.Transition.StateAfter);cmd->ResourceBarrier(1,&br);check(cmd->Close());ID3D12CommandList* lists[]={cmd.Get()};queue->ExecuteCommandLists(1,lists);check(swap->Present(1,0));waitGpu();}
 };
 }
