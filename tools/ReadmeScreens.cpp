@@ -175,6 +175,10 @@ void photograph(App& app) {
     if(!app.preview||app.practice->lesson.completed()!=2)
         throw std::runtime_error("Tutorial example failed");
     editor(app,"tutorial-lamp.png");
+    app.command(CONFIRM,BN_CLICKED);
+    app.changeStyle(12); // sunset
+    if(!app.practice->lesson.finished())throw std::runtime_error("Tutorial not finished");
+    editor(app,"tutorial-complete.png");
     app.command(PRACTICE,BN_CLICKED);
 }
 }

@@ -197,7 +197,13 @@ struct App{
  pos(view,left+4,viewTop,vw,std::max(40,H-viewTop-49));
  pos(promptInfo,rx,55,right,24);p(PROMPT,rx,81,right,100);p(GENERATE,rx,188,right,34);p(OTHER,rx,228,206,29);p(NEW_ITEM,rx+211,228,115,29);p(NAME,rx,264,208,27);p(RENAME,rx+213,264,113,27);p(DUP,rx,298,100,29);p(DELETE_ITEM,rx+105,298,100,29);p(COPY_ROOM,rx+210,298,116,29);p(MOVE,rx,334,107,29);p(ROT_L,rx+112,334,105,29);p(ROT_R,rx+222,334,104,29);p(SCALE_DOWN,rx,370,160,28);p(SCALE_UP,rx+166,370,160,28);int j=0;for(int id:{MOVE_LEFT,MOVE_RIGHT,MOVE_UP,MOVE_DOWN}){p(id,rx+j*82,405,77,28);j++;}p(CONFIRM,rx,440,220,34);p(CANCEL,rx+226,440,100,34);
  pos(modeInfo,rx,484,right,24);p(AI_MODE,rx,511,right,120);p(INSTALL,rx,548,205,29);p(STOP,rx+212,548,114,29);p(STATUS,12,H-40,W-24,34);
- if(render){RECT v;GetClientRect(view,&v);render->resize(v.right,v.bottom);syncStyles();}}
+ if(render){RECT v;GetClientRect(view,&v);render->resize(v.right,v.bottom);syncStyles();
+    if(practice&&!render->hasEffects()){
+        practice->lesson.effectsUnavailable();
+        ShowWindow(c[LESSON_FIRST+int(Tutorial::Style)],SW_HIDE);
+        syncPractice();
+    }
+ }}
  void status(std::wstring s){set(c[STATUS],s);}
  Item* item(){for(auto&i:e.room().items)if(i.id==selected)return &i;return nullptr;}
  bool allowDiscard(){if(get(c[PROMPT])==loadedPrompt)return true;if(testMode)return false;return MessageBoxW(win,L"未適用のプロンプトを破棄しますか？",L"下書き",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES;}
@@ -516,6 +522,7 @@ struct App{
         if(w==VK_SPACE&&render->visual.held){render->visual.held=false;syncStyles();}
         break;
     case WM_KEYDOWN:
+        if(w==VK_ESCAPE&&(l&(LPARAM(1)<<30)))break;
         if((w=='V'||w=='0'||w==VK_SPACE)&&!(GetKeyState(VK_CONTROL)&0x8000)) {
             if((l&(LPARAM(1)<<30))||pointer||drag||!render->hasEffects())break;
             auto& look=render->visual;

@@ -15,6 +15,17 @@ struct Tutorial {
     void choose(int goal) {
         if(goal>=0 && goal<total)current=goal;
     }
+    void effectsUnavailable() {
+        // Resizing can drop the post-process texture mid-lesson. Keep any
+        // earned credit, and never require an unavailable action to finish.
+        if(total==Style||learned[Style])return;
+        total=Style;
+        if(current==Style) {
+            current=0;
+            while(current<total&&learned[current])++current;
+            if(current==total)current=Count;
+        }
+    }
     void credit(Goal goal) {
         if(goal>=total || learned[goal])return;
         learned[goal]=true;

@@ -114,5 +114,15 @@ int main(){
  fallback.confirmed(desk,next);
  fallback.confirmed({},demo("lamp"));
  assert(fallback.finished());
+ Tutorial resize(true);
+ resize.choose(Tutorial::Style);
+ resize.effectsUnavailable();
+ assert(resize.current==Tutorial::Rewrite&&resize.total==3);
+ t.effectsUnavailable();
+ assert(t.finished()&&t.completed()==4);
+ Tutorial lastStep(true);
+ for(auto goal:{Tutorial::Rewrite,Tutorial::AddLamp,Tutorial::Move})lastStep.credit(goal);
+ lastStep.effectsUnavailable();
+ assert(lastStep.finished()&&lastStep.current==Tutorial::Count);
  std::cout<<"core tests passed\n";
 }
