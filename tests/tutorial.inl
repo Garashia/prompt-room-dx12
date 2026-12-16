@@ -7,7 +7,7 @@ void verifyTutorial(App& app) {
     auto visible=[&](int id){return (GetWindowLongPtrW(app.c.at(id),GWL_STYLE)&WS_VISIBLE)!=0;};
     auto fingerprint=[&](){return dump(toJson(app.e.project));};
     MSG f1{};f1.message=WM_KEYDOWN;f1.wParam=VK_F1;
-    expect(!app.practice&&visible(ROOMS)&&!visible(GUIDE),"Tutorial must be opt-in");
+    expect(!app.practice&&visible(ROOM_TAB)&&!visible(ROOMS)&&!visible(GUIDE),"Tutorial must be opt-in");
     auto& e=app.e;
     e.replace(initial());
     while(e.project.rooms.size()<12)expect(e.newRoom("予備の部屋",0),"Make 12 rooms");
@@ -45,7 +45,8 @@ void verifyTutorial(App& app) {
         app.layoutClient(width,650);
         std::vector<RECT> boxes;
         for(int id:std::array<int,13>{GRID,PRACTICE,LESSON_FIRST,LESSON_FIRST+1,
-            LESSON_FIRST+2,LESSON_FIRST+3,GUIDE,EXAMPLE,RESTART,ITEMS,PRACTICE_NOTE,CONFIRM,STATUS}) {
+            LESSON_FIRST+2,LESSON_FIRST+3,GUIDE,EXAMPLE,RESTART,ITEMS,PRACTICE_NOTE,PROMPT,STATUS}) {
+            expect(visible(id),"Missing practice control");
             RECT rc{};GetWindowRect(app.c[id],&rc);
             MapWindowPoints(nullptr,app.win,reinterpret_cast<POINT*>(&rc),2);
             expect(rc.left>=0&&rc.top>=0&&rc.right<=app.px(width)+1&&rc.bottom<=app.px(650)+1,
@@ -100,7 +101,7 @@ void verifyTutorial(App& app) {
     expect(!lesson.completed()&&!e.canUndo()&&!e.canRedo()&&!app.preview&&
            fingerprint()==dump(toJson(tutorialProject())),"Fresh practice");
     press(VK_ESCAPE);
-    expect(!app.practice&&!visible(GUIDE)&&visible(ROOMS)&&fingerprint()==real&&e.canUndo()&&
+    expect(!app.practice&&!visible(GUIDE)&&visible(ROOM_TAB)&&!visible(ROOMS)&&fingerprint()==real&&e.canUndo()&&
            e.canRedo()&&app.selected==oldId&&app.preview&&app.preview->x==oldX&&
            app.replaceId==oldId&&app.render->camera.panX==1.25f&&app.render->grid&&
            app.render->visual.compare&&app.render->visual.strength==75&&app.render->visual.index==4&&

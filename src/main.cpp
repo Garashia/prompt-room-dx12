@@ -11,6 +11,7 @@
 #include <memory>
 #include <cstdio>
 #include <cwchar>
+#include "art.hpp"
 namespace {
 using namespace pr;
 std::wstring wide(std::string_view s){if(s.empty())return {};int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),int(s.size()),nullptr,0);if(!n)return L"[Invalid UTF-8]";std::wstring w(n,L'\0');MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),int(s.size()),w.data(),n);return w;}
@@ -52,11 +53,13 @@ void atomicSave(const fs::path& path,const Project& project) {
     }
 }
 enum Id{ROOMS=101,ITEMS,ROOM_NAME,SIZE,NEW_ROOM,DUP_ROOM,DEL_ROOM,FREE_MODE,PROMPT,GENERATE,OTHER,NEW_ITEM,DUP,DELETE_ITEM,MOVE,ROT_L,ROT_R,SCALE_UP,SCALE_DOWN,CONFIRM,CANCEL,UNDO,REDO,SAVE,LOAD,EXPORT,RESET,GRID,AI_MODE,INSTALL,STOP,NAME,RENAME,COPY_ROOM,STATUS,MOVE_LEFT,MOVE_RIGHT,MOVE_UP,MOVE_DOWN,STYLE_PREV,STYLE_LIST,STYLE_NEXT,STYLE_LEVEL,STYLE_COMPARE,
-    PRACTICE,GUIDE,PRACTICE_NOTE,EXAMPLE,RESTART,LESSON_FIRST};
+    PRACTICE,GUIDE,PRACTICE_NOTE,EXAMPLE,RESTART,ROOM_TAB,ITEM_TAB,MODE_TAB,SHOWCASE,PLACE_HINT,PLACE_NAME,
+    SAMPLE_FIRST,LESSON_FIRST=SAMPLE_FIRST+3};
 struct Async{
  std::thread thread;std::atomic_bool cancel{false},done{false};std::atomic_uint64_t progress{0};std::optional<Item> result;std::string error;bool installing=false;int target=0,room=0;~Async(){cancel=true;if(thread.joinable())thread.join();}
 };
 struct App{
+ art::Runtime graphics;
  HWND win=nullptr,view=nullptr;HINSTANCE inst=nullptr;HFONT font=nullptr,titleFont=nullptr;HBRUSH bg=nullptr,panel=nullptr;std::map<int,HWND> c;std::vector<HWND> labels;HWND heading{},roomInfo{},itemInfo{},promptInfo{},modeInfo{};Editor e;std::unique_ptr<Renderer> render;std::optional<Item> preview;int replaceId=0,selected=0;int copyDest=-1;
  Camera sourceCamera;
  struct Pointer {
@@ -67,13 +70,13 @@ struct App{
  };
  std::optional<Pointer> pointer;
  std::unique_ptr<Async> job;bool dirty=false,drawing=true,dpiLayout=false,recoveryMode=false;POINT last{};int drag=0;bool testMode=false;fs::path testSaveDir;std::wstring loadedPrompt;int dpi=96;std::chrono::steady_clock::time_point changed=std::chrono::steady_clock::now();
- App(HINSTANCE h,bool testing=false):inst(h),testMode(testing){dpi=int(GetDpiForSystem());bg=CreateSolidBrush(RGB(24,33,38));panel=CreateSolidBrush(RGB(38,48,54));}
- ~App(){job.reset();render.reset();if(font)DeleteObject(font);if(titleFont)DeleteObject(titleFont);if(bg)DeleteObject(bg);if(panel)DeleteObject(panel);}
+ App(HINSTANCE h,bool testing=false):inst(h),testMode(testing){dpi=int(GetDpiForSystem());bg=CreateSolidBrush(art::rgb(art::night));panel=CreateSolidBrush(art::rgb(art::field));}
+ ~App(){if(logo)DeleteObject(logo);job.reset();render.reset();if(font)DeleteObject(font);if(titleFont)DeleteObject(titleFont);if(bg)DeleteObject(bg);if(panel)DeleteObject(panel);}
  HWND ctrl(const wchar_t* cls,const wchar_t* text,DWORD style,int id,DWORD ex=0){HWND h=CreateWindowExW(ex,cls,text,WS_CHILD|WS_VISIBLE|style,0,0,1,1,win,(HMENU)INT_PTR(id),inst,nullptr);if(!h)throw std::runtime_error("control creation");if(id)c[id]=h;else labels.push_back(h);return h;}
  HWND label(const wchar_t* t){return ctrl(L"STATIC",t,SS_LEFT,0);}
  HWND button(int id,const wchar_t* t){return ctrl(L"BUTTON",t,WS_TABSTOP|BS_PUSHBUTTON,id);}
- HWND edit(int id,const wchar_t* t,bool multiline=false){return ctrl(L"EDIT",t,WS_TABSTOP|WS_BORDER|(multiline?ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL:ES_AUTOHSCROLL),id);}
- void fonts(){if(font)DeleteObject(font);if(titleFont)DeleteObject(titleFont);font=CreateFontW(-MulDiv(15,dpi,96),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Yu Gothic UI");titleFont=CreateFontW(-MulDiv(23,dpi,96),0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Yu Gothic UI");for(auto&[id,h]:c)SendMessageW(h,WM_SETFONT,WPARAM(font),TRUE);for(auto h:labels)SendMessageW(h,WM_SETFONT,WPARAM(font),TRUE);SendMessageW(heading,WM_SETFONT,WPARAM(titleFont),TRUE);}
+ HWND edit(int id,const wchar_t* t,bool multiline=false){return ctrl(L"EDIT",t,WS_TABSTOP|(multiline?ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN:ES_AUTOHSCROLL),id);}
+ void fonts(){if(font)DeleteObject(font);if(titleFont)DeleteObject(titleFont);font=CreateFontW(-MulDiv(15,dpi,96),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Yu Gothic UI");titleFont=CreateFontW(-MulDiv(23,dpi,96),0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Yu Gothic UI");for(auto&[id,h]:c)SendMessageW(h,WM_SETFONT,WPARAM(font),TRUE);for(auto h:labels)SendMessageW(h,WM_SETFONT,WPARAM(font),TRUE);SendMessageW(heading,WM_SETFONT,WPARAM(titleFont),TRUE);atelierFonts();}
  #include "tutorial_ui.inl"
  HWND styleLabel=nullptr;
  void buildStyleBar() {
@@ -88,22 +91,7 @@ struct App{
         SendMessageW(c[STYLE_LEVEL],CB_ADDSTRING,0,LPARAM(s));
     ctrl(L"BUTTON",L"標準と比較",BS_AUTOCHECKBOX|BS_PUSHLIKE|WS_TABSTOP,STYLE_COMPARE);
  }
- int layoutStyleBar(int x,int w) {
-    const bool compact=w<556;
-    const int group=compact?w:std::min(420,w-240);
-    auto move=[&](HWND child,int offset,int y,int width,int height) {
-        MoveWindow(child,px(x+offset),px(y),px(width),px(height),TRUE);
-    };
-    move(styleLabel,0,59,36,24);
-    move(c[STYLE_PREV],38,54,51,32);
-    move(c[STYLE_LIST],95,56,std::max(80,group-152),374);
-    SendMessageW(c[STYLE_LIST],CB_SETDROPPEDWIDTH,px(208),0);
-    move(c[STYLE_NEXT],group-51,54,51,32);
-    int right=compact?38:w-232,top=compact?91:54;
-    move(c[STYLE_LEVEL],right,top+2,110,148);
-    move(c[STYLE_COMPARE],right+116,top,116,32);
-    return top+39;
- }
+ #include "atelier_ui.inl"
  void syncStyles() {
     if(!render)return;
     auto& look=render->visual;
@@ -116,6 +104,7 @@ struct App{
     EnableWindow(c[STYLE_COMPARE],enabled);
     SendMessageW(c[STYLE_COMPARE],BM_SETCHECK,look.compare||look.held?BST_CHECKED:BST_UNCHECKED,0);
     set(c[STYLE_COMPARE],!available?L"標準のみ":look.compare?L"画風に戻す":look.held?L"標準を表示中":L"標準と比較");
+    if(extendedBar!=enabled)reflow();
  }
  void restoreStyles() {
     try {render->visual=Visual::decode(readFile(saveDir()/"visual.json",4096));}
@@ -170,12 +159,12 @@ struct App{
  }
  void build(HWND h){
  win=h;dpi=GetDpiForWindow(win);heading=label(L"PROMPT ROOM / 家具工房");roomInfo=label(L"部屋");itemInfo=label(L"家具");promptInfo=label(L"家具をつくる");modeInfo=label(L"デモ生成");
- ctrl(L"LISTBOX",L"",WS_BORDER|WS_VSCROLL|LBS_NOTIFY|WS_TABSTOP,ROOMS);edit(ROOM_NAME,L"新しい部屋");ctrl(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,SIZE);for(auto s:{L"S  6×6m",L"M  10×10m",L"L  14×14m"})SendMessageW(c[SIZE],CB_ADDSTRING,0,LPARAM(s));SendMessageW(c[SIZE],CB_SETCURSEL,1,0);
- button(NEW_ROOM,L"＋ 部屋作成");button(DUP_ROOM,L"部屋を複製");button(DEL_ROOM,L"部屋を削除");ctrl(L"BUTTON",L"自由配置（重複可）",BS_AUTOCHECKBOX|WS_TABSTOP,FREE_MODE);ctrl(L"LISTBOX",L"",WS_BORDER|WS_VSCROLL|LBS_NOTIFY|WS_TABSTOP,ITEMS);
- edit(PROMPT,L"",true);SendMessageW(c[PROMPT],EM_SETLIMITTEXT,500,0);button(GENERATE,L"家具を生成");button(OTHER,L"別家具として生成");button(NEW_ITEM,L"＋ 新規家具");edit(NAME,L"");SendMessageW(c[NAME],EM_SETLIMITTEXT,80,0);button(RENAME,L"名前変更");button(DUP,L"複製");button(DELETE_ITEM,L"削除");button(COPY_ROOM,L"他室へコピー");button(MOVE,L"配置移動");button(ROT_L,L"↶ 45°");button(ROT_R,L"↷ 45°");button(SCALE_DOWN,L"縮小");button(SCALE_UP,L"拡大");button(MOVE_LEFT,L"←");button(MOVE_RIGHT,L"→");button(MOVE_UP,L"↑");button(MOVE_DOWN,L"↓");button(CONFIRM,L"配置／置換を確定");button(CANCEL,L"取消");
- button(UNDO,L"元に戻す");button(REDO,L"やり直す");button(SAVE,L"保存");button(LOAD,L"読込");button(EXPORT,L"書出");button(RESET,L"視点リセット");button(GRID,L"グリッド");buildStyleBar();
+ ctrl(L"LISTBOX",L"",LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|LBS_NOTIFY|WS_TABSTOP,ROOMS);edit(ROOM_NAME,L"新しい部屋");ctrl(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,SIZE);for(auto s:{L"S  6×6m",L"M  10×10m",L"L  14×14m"})SendMessageW(c[SIZE],CB_ADDSTRING,0,LPARAM(s));SendMessageW(c[SIZE],CB_SETCURSEL,1,0);
+ button(NEW_ROOM,L"＋ 部屋作成");button(DUP_ROOM,L"部屋を複製");button(DEL_ROOM,L"部屋を削除");ctrl(L"BUTTON",L"自由配置（重複可）",BS_AUTOCHECKBOX|WS_TABSTOP,FREE_MODE);ctrl(L"LISTBOX",L"",LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|LBS_NOTIFY|WS_TABSTOP,ITEMS);
+ edit(PROMPT,L"",true);SendMessageW(c[PROMPT],EM_SETLIMITTEXT,500,0);button(GENERATE,L"家具を生成");button(OTHER,L"別家具として生成");button(NEW_ITEM,L"＋ 新規");edit(NAME,L"");SendMessageW(c[NAME],EM_SETLIMITTEXT,80,0);button(RENAME,L"名前変更");button(DUP,L"複製");button(DELETE_ITEM,L"削除");button(COPY_ROOM,L"他室へコピー");button(MOVE,L"床を選んで移動");button(ROT_L,L"左 45°");button(ROT_R,L"右 45°");button(SCALE_DOWN,L"縮小");button(SCALE_UP,L"拡大");button(MOVE_LEFT,L"←");button(MOVE_RIGHT,L"→");button(MOVE_UP,L"↑");button(MOVE_DOWN,L"↓");button(CONFIRM,L"配置を確定");button(CANCEL,L"取消");
+ button(UNDO,L"元に戻す");button(REDO,L"やり直す");button(SAVE,L"保存");button(LOAD,L"読込");button(EXPORT,L"書出");button(RESET,L"視点");button(GRID,L"グリッド");buildStyleBar();
  ctrl(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,AI_MODE);SendMessageW(c[AI_MODE],CB_ADDSTRING,0,LPARAM(L"デモ生成（AIなし）"));SendMessageW(c[AI_MODE],CB_ADDSTRING,0,LPARAM(L"Qwen ローカル"));SendMessageW(c[AI_MODE],CB_SETCURSEL,0,0);button(INSTALL,L"Qwenモデル導入");button(STOP,L"処理を取消");ctrl(L"STATIC",L"",SS_LEFT,STATUS);
- buildPractice();
+ buildPractice();buildAtelier();
  view=CreateWindowExW(0,L"PRView",L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|WS_TABSTOP,0,0,1,1,win,nullptr,inst,this);if(!view)throw std::runtime_error("viewport");fonts();layout();
  if(!testMode)restore();
  render=std::make_unique<Renderer>();render->init(view,testMode);
@@ -190,20 +179,6 @@ struct App{
     GetClientRect(win,&client);
     layoutClient(MulDiv(client.right,96,dpi),MulDiv(client.bottom,96,dpi));
  }
- void layoutClient(int W,int H){
- int left=244,right=326,rx=W-right-12;int vw=std::max(40,rx-left-20);auto pos=[&](HWND h,int x,int y,int w,int hgt){MoveWindow(h,px(x),px(y),px(w),px(hgt),TRUE);};auto p=[&](int id,int x,int y,int w,int h){pos(c[id],x,y,w,h);};
- layoutPractice(W,rx);
- pos(heading,12,8,290,36);int x=310;for(auto id:{UNDO,REDO,SAVE,LOAD,EXPORT,RESET,GRID}){int w=id==RESET?100:76;p(id,x,12,w,30);x+=w+5;}pos(roomInfo,12,55,left-16,24);p(ROOMS,12,82,left-16,100);p(ROOM_NAME,12,188,left-16,26);p(SIZE,12,220,left-16,120);p(NEW_ROOM,12,252,left-16,32);p(DUP_ROOM,12,290,110,29);p(DEL_ROOM,130,290,98,29);p(FREE_MODE,12,326,left-16,24);pos(itemInfo,12,357,left-16,26);p(ITEMS,12,387,left-16,std::max(70,H-444));int viewTop=layoutStyleBar(left+4,vw);
- pos(view,left+4,viewTop,vw,std::max(40,H-viewTop-49));
- pos(promptInfo,rx,55,right,24);p(PROMPT,rx,81,right,100);p(GENERATE,rx,188,right,34);p(OTHER,rx,228,206,29);p(NEW_ITEM,rx+211,228,115,29);p(NAME,rx,264,208,27);p(RENAME,rx+213,264,113,27);p(DUP,rx,298,100,29);p(DELETE_ITEM,rx+105,298,100,29);p(COPY_ROOM,rx+210,298,116,29);p(MOVE,rx,334,107,29);p(ROT_L,rx+112,334,105,29);p(ROT_R,rx+222,334,104,29);p(SCALE_DOWN,rx,370,160,28);p(SCALE_UP,rx+166,370,160,28);int j=0;for(int id:{MOVE_LEFT,MOVE_RIGHT,MOVE_UP,MOVE_DOWN}){p(id,rx+j*82,405,77,28);j++;}p(CONFIRM,rx,440,220,34);p(CANCEL,rx+226,440,100,34);
- pos(modeInfo,rx,484,right,24);p(AI_MODE,rx,511,right,120);p(INSTALL,rx,548,205,29);p(STOP,rx+212,548,114,29);p(STATUS,12,H-40,W-24,34);
- if(render){RECT v;GetClientRect(view,&v);render->resize(v.right,v.bottom);syncStyles();
-    if(practice&&!render->hasEffects()){
-        practice->lesson.effectsUnavailable();
-        ShowWindow(c[LESSON_FIRST+int(Tutorial::Style)],SW_HIDE);
-        syncPractice();
-    }
- }}
  void status(std::wstring s){set(c[STATUS],s);}
  void roomOpened(){status(L"「"+wide(e.room().name)+L"」を開きました。");}
  Item* item(){for(auto&i:e.room().items)if(i.id==selected)return &i;return nullptr;}
@@ -233,7 +208,7 @@ struct App{
  Item* i=item();if(!i)selected=0;set(promptInfo,copyDest>=0?L"家具をつくる — 他室へコピー":i?L"家具をつくる — 選択中":L"家具をつくる — 新規");set(c[GENERATE],i?L"上書き再生成":L"家具を生成");if(prompt){loadedPrompt=i?wide(i->prompt):L"";set(c[PROMPT],loadedPrompt);set(c[NAME],i?wide(i->name):L"");}syncModelUI();bool busy=bool(job),pending=bool(preview);for(int id:{ROOMS,ITEMS,NEW_ROOM,DUP_ROOM,DEL_ROOM,FREE_MODE,GENERATE,OTHER,NEW_ITEM,DUP,DELETE_ITEM,COPY_ROOM,MOVE,RENAME,UNDO,REDO,LOAD,AI_MODE,INSTALL})EnableWindow(c[id],!busy&&!pending);EnableWindow(c[OTHER],i&&!busy&&!pending);for(int id:{ROT_L,ROT_R,SCALE_UP,SCALE_DOWN,MOVE_LEFT,MOVE_RIGHT,MOVE_UP,MOVE_DOWN})EnableWindow(c[id],!busy&&(i||pending));for(int id:{DUP,DELETE_ITEM,COPY_ROOM,MOVE,RENAME})EnableWindow(c[id],i&&!busy&&!pending);EnableWindow(c[UNDO],!pending&&!busy&&e.canUndo());
  EnableWindow(c[REDO],!pending&&!busy&&e.canRedo());
  EnableWindow(c[CONFIRM],pending&&!busy&&validate(r,*preview,replaceId).empty());EnableWindow(c[CANCEL],pending);EnableWindow(c[STOP],busy);EnableWindow(c[PROMPT],!busy&&!pending);EnableWindow(c[NAME],i&&!busy&&!pending);
- syncPractice();}
+ syncPractice();reflow();}
  int GetSelection(int id){return int(SendMessageW(c[id],CB_GETCURSEL,0,0));}
  void select(int id){if(id==selected)return;if(job||preview||!allowDiscard()){refresh(false);return;}selected=id;refresh(true);}
  void cancelPreview() {
@@ -273,9 +248,10 @@ struct App{
     wchar_t coords[128]{};
     std::swprintf(coords,128,L"X %.2f m   Z %.2f m   %.0f°   %.1f×     ",
         preview->x,preview->z,preview->yaw*180/pi,preview->scale);
-    std::wstring prefix=copyDest<0?L"":L"コピー先「"+wide(clipUtf8(shownRoom().name,42))+L"」    ";
-    status(prefix+coords+(err.empty()?L"左ドラッグで調整    Shift  0.1 m    Alt  自由    Enter  確定    Esc  取消":
-           L"配置不可    "+reason(err)+L"    Esc  取消"));
+    set(c[PLACE_HINT],err.empty()?L"ここに置けます":reason(err));
+    set(c[CONFIRM],replaceId?L"変更を確定":L"配置を確定");
+    std::wstring prefix=copyDest<0?L"":L"コピー先「"+wide(clipUtf8(shownRoom().name,30))+L"」   ";
+    status(prefix+coords+(err.empty()?L"":L"配置不可"));
     EnableWindow(c[CONFIRM],err.empty());
     syncGuide();
  }
@@ -374,10 +350,11 @@ struct App{
  }
  std::optional<fs::path> chooseFile(bool write){wchar_t name[32768]=L"";OPENFILENAMEW d{};d.lStructSize=sizeof(d);d.hwndOwner=win;d.lpstrFilter=L"Prompt Room project (*.json)\0*.json\0All files\0*.*\0\0";d.lpstrFile=name;d.nMaxFile=32768;d.lpstrDefExt=L"json";d.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|(write?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);if(write?GetSaveFileNameW(&d):GetOpenFileNameW(&d))return fs::path(name);return {};}
  void command(int id,int code){
+ if(atelierCommand(id,code))return;
  if(practiceCommand(id,code))return;
  if(id>=STYLE_PREV&&id<=STYLE_COMPARE){styleCommand(id,code);return;}
  if(id==ROOMS&&code==LBN_SELCHANGE){int k=int(SendMessageW(c[ROOMS],LB_GETCURSEL,0,0));if(k>=0&&k<int(e.project.rooms.size())&&k!=e.project.active&&!job&&!preview&&allowDiscard()){e.project.active=k;selected=0;mark();refresh(true);render->camera={};roomOpened();}else refresh(false);return;}if(id==ITEMS&&code==LBN_SELCHANGE){int k=int(SendMessageW(c[ITEMS],LB_GETCURSEL,0,0));if(k>=0&&k<int(e.room().items.size()))select(e.room().items[k].id);return;}if(id==AI_MODE&&code==CBN_SELCHANGE){refresh(false);return;}if(code!=BN_CLICKED)return;
- if(id==STOP&&job){job->cancel=true;status(L"処理を取り消しています…");return;}if(id==SAVE){save();return;}if(id==EXPORT){if(auto p=chooseFile(true)){atomicSave(*p,e.project);status(L"書き出しました。");}return;}if(id==GRID){render->grid=!render->grid;return;}if(id==RESET){render->camera={};return;}if(job)return;
+ if(id==STOP&&job){job->cancel=true;status(L"処理を取り消しています…");return;}if(id==SAVE){save();return;}if(id==EXPORT){if(auto p=chooseFile(true)){atomicSave(*p,e.project);status(L"書き出しました。");}return;}if(id==GRID){render->grid=!render->grid;InvalidateRect(c[GRID],nullptr,FALSE);return;}if(id==RESET){render->camera={};return;}if(job)return;
  if(id==CANCEL){cancelPreview();return;}if(id==CONFIRM){confirm();return;}if(id==ROT_L){adjust(0,0,-pi/4,0);return;}if(id==ROT_R){adjust(0,0,pi/4,0);return;}if(id==SCALE_DOWN){adjust(0,0,0,-.1f);return;}if(id==SCALE_UP){adjust(0,0,0,.1f);return;}if(id==MOVE_LEFT){adjust(-.5f,0,0,0);return;}if(id==MOVE_RIGHT){adjust(.5f,0,0,0);return;}if(id==MOVE_UP){adjust(0,-.5f,0,0);return;}if(id==MOVE_DOWN){adjust(0,.5f,0,0);return;}if(preview)return;
  switch(id){case GENERATE:generate(false);break;case OTHER:generate(true);break;case NEW_ITEM:if(selected){select(0);}else if(allowDiscard()){loadedPrompt=L"";set(c[PROMPT],L"");}break;case INSTALL:install();break;case MOVE:if(auto*i=item())showPreview(*i,i->id);break;case DUP:if(auto*i=item();i&&allowDiscard()){Item q=*i;q.name="Copy "+clipUtf8(q.name,300);q.x+=.5f;showPreview(q,0);}break;
  case COPY_ROOM:chooseCopyRoom();break;
@@ -390,9 +367,9 @@ struct App{
  case UNDO:case REDO:if(allowDiscard()&&(id==UNDO?e.undo():e.redo())){selected=0;mark();refresh(true);status(id==UNDO?L"元に戻しました。":L"やり直しました。");}break;
  case LOAD:if(allowDiscard()){if(auto p=chooseFile(false)){auto q=fromJson(Parser(readFile(*p)).parse());if(MessageBoxW(win,L"ファイルの作品に切り替えますか？ 現在の作品を先に保存します。",L"読込",MB_YESNO|MB_DEFBUTTON2)==IDYES){save(false);e.replace(std::move(q));selected=0;mark();refresh(true);roomOpened();}}}break;
  default:break;}}
- void timer(){if(job){if(job->done){auto j=std::move(job);if(j->thread.joinable())j->thread.join();refresh(false);if(j->cancel){status(L"処理を取り消しました。");}else if(!j->error.empty()){status(L"処理失敗： "+wide(j->error));}else if(j->installing){SendMessageW(c[AI_MODE],CB_SETCURSEL,1,0);syncModelUI();status(L"Qwenの検証が完了しました。次の家具は端末内で生成します。");}else if(j->result&&j->room==e.room().id&&j->target==selected){showPreview(std::move(*j->result),j->target);}else if(j->result&&j->room==e.room().id&&j->target==0){showPreview(std::move(*j->result),0);}else status(L"生成先が変更されたため結果を破棄しました。");}else if(job->installing&&!job->cancel)status(L"Qwenを取得・検証中  "+std::to_wstring(job->progress.load()/1000000)+L" MB / 約491 MB");}
+ void timer(){if(job){if(job->done){auto j=std::move(job);if(j->thread.joinable())j->thread.join();refresh(false);if(j->cancel){status(L"処理を取り消しました。");}else if(!j->error.empty()){status(L"処理失敗： "+wide(j->error));}else if(j->installing){SendMessageW(c[AI_MODE],CB_SETCURSEL,1,0);syncModelUI();reflow();status(L"Qwenの検証が完了しました。次の家具は端末内で生成します。");}else if(j->result&&j->room==e.room().id&&j->target==selected){showPreview(std::move(*j->result),j->target);}else if(j->result&&j->room==e.room().id&&j->target==0){showPreview(std::move(*j->result),0);}else status(L"生成先が変更されたため結果を破棄しました。");}else if(job->installing&&!job->cancel)status(L"Qwenを取得・検証中  "+std::to_wstring(job->progress.load()/1000000)+L" MB / 約491 MB");}
  if(!practice&&dirty&&std::chrono::steady_clock::now()-changed>std::chrono::seconds(2)){try{save(false);}catch(const std::exception&x){changed=std::chrono::steady_clock::now()+std::chrono::seconds(10);status(L"自動保存失敗： "+wide(x.what()));}}
- if(drawing&&render&&!IsIconic(win)){try{render->draw(shownRoom(),selected,preview,replaceId);}catch(const std::exception&x){drawing=false;status(L"描画エラー： "+wide(x.what())+L"。保存は引き続き可能です。");}}}
+ if(drawing&&render&&!IsIconic(win)){try{render->draw(shownRoom(),viewing?0:selected,preview,replaceId);}catch(const std::exception&x){drawing=false;status(L"描画エラー： "+wide(x.what())+L"。保存は引き続き可能です。");}}}
  void startPointer(int x,int y) {
     if(drag||pointer||job)return;
     SetFocus(view);
@@ -454,6 +431,7 @@ struct App{
         if(job)command(STOP,0);
         else if(preview)cancelPreview();
         else if(practice)leavePractice();
+        else if(drawer){drawer=0;reflow();}
         else select(0);
         return;
     }
@@ -484,7 +462,7 @@ struct App{
     if(!render||!drawing)return;
     int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);
     switch(m){
-    case WM_LBUTTONDOWN:startPointer(x,y);break;
+    case WM_LBUTTONDOWN:if(viewing)toggleView();else startPointer(x,y);break;
     case WM_LBUTTONUP:
         if(pointer){trackPointer(x,y,w,true);stopPointer(false);}
         break;
@@ -523,6 +501,10 @@ struct App{
         if(w==VK_SPACE&&render->visual.held){render->visual.held=false;syncStyles();}
         break;
     case WM_KEYDOWN:
+        if(viewing){
+            if(w==VK_ESCAPE)toggleView();
+            break;
+        }
         if(w==VK_ESCAPE&&(l&(LPARAM(1)<<30)))break;
         if((w=='V'||w=='0'||w==VK_SPACE)&&!(GetKeyState(VK_CONTROL)&0x8000)) {
             if((l&(LPARAM(1)<<30))||pointer||drag||!render->hasEffects())break;
@@ -537,8 +519,24 @@ struct App{
  bool close(){if(practice)leavePractice();if(job){if(MessageBoxW(win,L"処理を取り消して終了しますか？",L"終了",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return false;job->cancel=true;job.reset();}if(preview&&MessageBoxW(win,L"未確定の家具を取り消して終了しますか？",L"終了",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return false;try{save(false);}catch(const std::exception&x){if(testMode)throw;if(MessageBoxW(win,(L"保存に失敗： "+wide(x.what())+L"\n保存せず終了しますか？").c_str(),L"保存失敗",MB_YESNO|MB_ICONERROR|MB_DEFBUTTON2)!=IDYES)return false;}return true;}
 };
 LRESULT CALLBACK viewProc(HWND h,UINT m,WPARAM w,LPARAM l){auto*a=reinterpret_cast<App*>(GetWindowLongPtrW(h,GWLP_USERDATA));if(m==WM_NCCREATE){a=static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);SetWindowLongPtrW(h,GWLP_USERDATA,LONG_PTR(a));}if(a){try{switch(m){case WM_ERASEBKGND:return 1;case WM_LBUTTONDOWN:case WM_LBUTTONUP:case WM_RBUTTONDOWN:case WM_RBUTTONUP:case WM_MBUTTONDOWN:case WM_MBUTTONUP:case WM_CAPTURECHANGED:case WM_CANCELMODE:case WM_KILLFOCUS:case WM_MOUSEMOVE:case WM_MOUSEWHEEL:case WM_KEYDOWN:case WM_KEYUP:a->mouse(m,w,l);return 0;case WM_GETDLGCODE:return DLGC_WANTCHARS|DLGC_WANTARROWS;}}catch(const std::exception&x){a->status(wide(x.what()));}}return DefWindowProcW(h,m,w,l);}
-LRESULT CALLBACK mainProc(HWND h,UINT m,WPARAM w,LPARAM l){auto*a=reinterpret_cast<App*>(GetWindowLongPtrW(h,GWLP_USERDATA));if(m==WM_NCCREATE){a=static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);SetWindowLongPtrW(h,GWLP_USERDATA,LONG_PTR(a));}if(!a)return DefWindowProcW(h,m,w,l);try{switch(m){case WM_CREATE:a->build(h);return 0;case WM_SIZE:if(w!=SIZE_MINIMIZED)a->layout();return 0;case WM_DPICHANGED:a->dpi=HIWORD(w);a->fonts();{auto*r=reinterpret_cast<RECT*>(l);SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);}a->layout();return 0;case WM_GETMINMAXINFO:{auto*p=reinterpret_cast<MINMAXINFO*>(l);p->ptMinTrackSize.x=a->px(1130);p->ptMinTrackSize.y=a->px(690);return 0;}case WM_COMMAND:a->command(LOWORD(w),HIWORD(w));return 0;case WM_TIMER:a->timer();return 0;case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:{HDC dc=HDC(w);bool accent=a->practice&&(HWND(l)==a->roomInfo||HWND(l)==a->modeInfo);
- SetTextColor(dc,accent?RGB(255,204,123):RGB(228,235,231));SetBkColor(dc,m==WM_CTLCOLORSTATIC?RGB(24,33,38):RGB(38,48,54));return LRESULT(m==WM_CTLCOLORSTATIC?a->bg:a->panel);}case WM_CLOSE:if(a->close())DestroyWindow(h);return 0;case WM_DESTROY:KillTimer(h,1);PostQuitMessage(0);return 0;}}catch(const std::exception&x){if(m==WM_CREATE){if(a->testMode){std::fprintf(stderr,"editor startup: %s\n",x.what());return -1;}MessageBoxW(h,wide(x.what()).c_str(),L"初期化エラー",MB_ICONERROR);return -1;}if(a->c.count(STATUS))a->status(L"エラー： "+wide(x.what()));}return DefWindowProcW(h,m,w,l);}
+LRESULT CALLBACK mainProc(HWND h,UINT m,WPARAM w,LPARAM l){auto*a=reinterpret_cast<App*>(GetWindowLongPtrW(h,GWLP_USERDATA));if(m==WM_NCCREATE){a=static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);SetWindowLongPtrW(h,GWLP_USERDATA,LONG_PTR(a));}if(!a)return DefWindowProcW(h,m,w,l);try{switch(m){case WM_CREATE:a->build(h);return 0;case WM_SIZE:if(w!=SIZE_MINIMIZED)a->layout();return 0;case WM_DPICHANGED:a->dpi=HIWORD(w);a->fonts();{auto*r=reinterpret_cast<RECT*>(l);SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);}a->layout();return 0;case WM_GETMINMAXINFO:{auto*p=reinterpret_cast<MINMAXINFO*>(l);p->ptMinTrackSize.x=a->px(1130);p->ptMinTrackSize.y=a->px(690);return 0;}case WM_ERASEBKGND:return 1;
+ case WM_PAINT:{
+    PAINTSTRUCT ps{};auto dc=BeginPaint(h,&ps);
+    RECT r{};GetClientRect(h,&r);
+    if(r.right&&r.bottom)a->paintBackground(dc,r.right,r.bottom);
+    EndPaint(h,&ps);return 0;
+ }
+ case WM_MEASUREITEM:{
+    auto row=reinterpret_cast<MEASUREITEMSTRUCT*>(l);
+    if(row->CtlType==ODT_LISTBOX){row->itemHeight=a->px(33);return TRUE;}break;
+ }
+ case WM_DRAWITEM:{
+    auto row=reinterpret_cast<DRAWITEMSTRUCT*>(l);
+    if(row->CtlType==ODT_LISTBOX){a->paintRow(*row);return TRUE;}break;
+ }
+ case WM_COMMAND:
+    if(HIWORD(w)==EN_SETFOCUS||HIWORD(w)==EN_KILLFOCUS)InvalidateRect(h,nullptr,FALSE);
+    a->command(LOWORD(w),HIWORD(w));return 0;case WM_TIMER:a->timer();return 0;case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:{HDC dc=HDC(w);SetTextColor(dc,art::rgb(art::ink));SetBkColor(dc,art::rgb(art::field));return LRESULT(a->panel);}case WM_CLOSE:if(a->close())DestroyWindow(h);return 0;case WM_DESTROY:KillTimer(h,1);PostQuitMessage(0);return 0;}}catch(const std::exception&x){if(m==WM_CREATE){if(a->testMode){std::fprintf(stderr,"editor startup: %s\n",x.what());return -1;}MessageBoxW(h,wide(x.what()).c_str(),L"初期化エラー",MB_ICONERROR);return -1;}if(a->c.count(STATUS))a->status(L"エラー： "+wide(x.what()));}return DefWindowProcW(h,m,w,l);}
 }
 #include "../tests/visuals.inl"
 int smoke(HINSTANCE instance){
@@ -559,5 +557,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR commandLine,int show){Se
     return result;
  }
  ShowWindow(w,show);UpdateWindow(w);MSG msg;while(GetMessageW(&msg,nullptr,0,0)>0){
+    if(msg.message==WM_KEYDOWN&&msg.wParam==VK_F11){
+        if(!GetCapture()&&!(msg.lParam&(LPARAM(1)<<30)))app.toggleView();
+        continue;
+    }
     if(app.practiceShortcut(msg))continue;
     if(msg.message==WM_KEYDOWN&&msg.wParam==VK_TAB&&IsDialogMessageW(w,&msg))continue;TranslateMessage(&msg);DispatchMessageW(&msg);}CoUninitialize();return int(msg.wParam);}catch(const std::exception&x){if(testing)std::fprintf(stderr,"Editor: %s\n",x.what());else MessageBoxW(nullptr,wide(x.what()).c_str(),L"Prompt Room initialization",MB_ICONERROR);CoUninitialize();return 1;}}

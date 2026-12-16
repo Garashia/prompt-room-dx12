@@ -80,7 +80,7 @@ class Renderer{
     D3D12_DESCRIPTOR_RANGE range{};
     range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     range.NumDescriptors=1;
-    D3D12_ROOT_PARAMETER param[2]{};
+    D3D12_ROOT_PARAMETER param[3]{};
     param[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     param[0].Constants.Num32BitValues=20;
     param[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
@@ -88,7 +88,10 @@ class Renderer{
     param[1].DescriptorTable={1,&range};
     param[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
     D3D12_ROOT_SIGNATURE_DESC rd{};
-    rd.NumParameters=2;rd.pParameters=param;
+    param[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;
+    param[2].Descriptor.ShaderRegister=1;
+    param[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+    rd.NumParameters=3;rd.pParameters=param;
     rd.Flags=D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
     ComPtr<ID3DBlob> sig,err;
     check(D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&sig,&err));
@@ -98,18 +101,71 @@ class Renderer{
         row_major float4x4 vp;
         uint passType, roomVertices, extentY, strength;
     };
+    StructuredBuffer<float4> footprints : register(t1);
     struct V {float3 p:POSITION;float3 n:NORMAL;float4 c:COLOR;};
-    struct O {float4 p:SV_POSITION;float3 n:NORMAL;float4 c:COLOR;float3 bary:TEXCOORD0;nointerpolation float material:TEXCOORD1;};
+    struct O {float4 p:SV_POSITION;float3 n:NORMAL;float4 c:COLOR;float3 bary:TEXCOORD0;nointerpolation float material:TEXCOORD1;float3 world:TEXCOORD2;};
     O vs(V v,uint id:SV_VertexID) {
-        O o;o.p=mul(float4(v.p,1),vp);o.n=v.n;o.c=v.c;
+        O o;o.p=mul(float4(v.p,1),vp);o.n=v.n;o.c=v.c;o.world=v.p;
+        if(passType==3)o.p=float4(id==1?3:-1,id==2?-3:1,.99999,1);
         o.material=id<roomVertices?(abs(v.n.y)>.5?1:2):(v.c.a>.5?4:3);
         o.bary=(id%3)==0?float3(1,0,0):(id%3)==1?float3(0,1,0):float3(0,0,1);
         return o;
     }
+    float seed(float2 q){return frac(52.982*frac(dot(q,float2(.06711,.0058388))));}
+    float3 stars(float2 p,float k){
+        float2 cell=floor(p);
+        float2 q=abs(frac(p)-.15-.7*float2(seed(cell),seed(cell+54)));
+        float z=seed(cell-31);
+        float d=length(q)*k;
+        float rays=exp2(-min(q.x,q.y)*k*2-d*.35);
+        float core=saturate(1.6-d)*.8;
+        return (core+step(.88,z)*(rays+.25*exp2(-d*.22)))*
+               lerp(float3(.69,.78,1),float3(1,.76,.40),z);
+    }
+    float3 sky(float2 xy){
+        float2 extent=float2(roomVertices,extentY);
+        float2 uv=xy/extent;
+        float2 q=(xy-.5*extent)/extent.y;
+        float3 ink=float3(25,24,49)/255.;
+        float edge=smoothstep(0,.11,min(min(uv.x,uv.y),min(1-uv.x,1-uv.y)));
+        float haze=exp2(-3.1*dot(q,q));
+        float3 c=lerp(float3(.06,.065,.20),float3(.35,.24,.43),uv.y);
+        c+=haze*float3(.20,.15,.22);
+        float band=q.y-.11*sin(4*q.x)-.02*cos(14*q.x);
+        c+=.12*float3(.68,.56,1)*exp2(-30*band*band);
+        float a=length(float2(q.x,(q.y+.14*q.x-.06)*2.8));
+        float orbit=abs(a-.675)*extent.y;
+        c+=float3(.27,.18,.12)*saturate(1.6-orbit);
+        c+=.38*stars(q*19+4,44)+stars(q*7.5-11,78);
+        c+=.06*(seed(floor(xy*.63))-.5)*haze;
+        return lerp(ink,c,edge);
+    }
+    float3 oak(float2 p,float3 base){
+        float2 t=p*float2(.56,2.9);
+        t.x+=.5*floor(t.y);
+        float2 dist=abs(frac(t)-.5);
+        float2 seam=smoothstep(float2(.495,.466),.5,dist);
+        float grain=.014*sin(p.y*88+1.5*sin(p.x*4+p.y*7));
+        float shade=1+.085*(seed(floor(t))-.5)+grain-.14*max(seam.x,seam.y);
+        // One footprint per item, room capacity <= 64. Only floor pixels run this loop.
+        float shadow=0;
+        [loop]for(uint j=0;j<strength;++j){
+            float4 f=footprints[j];
+            float2 delta=(p-f.xy-float2(.03,.06))/(f.zw+.08);
+            shadow=max(shadow,saturate(1.15-.63*dot(delta,delta)));
+        }
+        return base*shade*(1-shadow*float3(.39,.45,.36));
+    }
     float4 ps(O i):SV_TARGET {
+        if(passType==3)return float4(sky(i.p.xy),0);
         if(passType==2)return float4(i.c.rgb,1);
-        float light=.58+.42*abs(dot(normalize(i.n),normalize(float3(-.5,1,-.4))));
-        float3 c=saturate(i.c.rgb*(light+i.c.a*.33));
+        float light=.64+.39*abs(dot(normalize(i.n),normalize(float3(-.48,1,-.34))));
+        float3 c=i.c.rgb*lerp(float3(.76,.75,.93),float3(1.08,1,.96),saturate((light-.64)*2.7))*light;
+        if(i.c.a<-.5&&i.n.y>.9)c=oak(i.world.xz,c);
+        if(i.material==2)c*=.87+.18*saturate(i.world.y*.52);
+        if(i.material==3)c*=.88+.14*saturate(i.world.y*1.6);
+        if(i.c.a>.5)c+=i.c.rgb*.36+float3(.13,.1,.048);
+        c=saturate(c);
         if(passType==0)return float4(c,1);
         float3 width=max(fwidth(i.bary),.00001);
         float3 distanceInPixels=i.bary/width;
@@ -173,12 +229,16 @@ class Renderer{
     barrier.Transition={resource,D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,before,after};
     cmd->ResourceBarrier(1,&barrier);
  }
- void upload(const std::vector<Vertex>&v){size_t bytes=v.size()*sizeof(Vertex);if(!bytes)return;if(bytes>128*1024*1024)throw std::runtime_error("vertex budget exceeded");if(bytes>vbBytes){vb.Reset();D3D12_HEAP_PROPERTIES h{};h.Type=D3D12_HEAP_TYPE_UPLOAD;D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=bytes;d.Height=1;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;check(dev->CreateCommittedResource(&h,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&vb)));vbBytes=bytes;}void* data;D3D12_RANGE range{0,0};check(vb->Map(0,&range,&data));memcpy(data,v.data(),bytes);vb->Unmap(0,nullptr);}
+ // The vertex heap also contains a tightly packed SRV prefix for floor shadows.
+ using Footprints=std::array<XMFLOAT4,64>;
+ void upload(const std::vector<Vertex>&v,const Footprints& feet){
+    size_t bytes=sizeof(feet)+v.size()*sizeof(Vertex);if(!bytes)return;if(bytes>128*1024*1024)throw std::runtime_error("vertex budget exceeded");if(bytes>vbBytes){vb.Reset();D3D12_HEAP_PROPERTIES h{};h.Type=D3D12_HEAP_TYPE_UPLOAD;D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=bytes;d.Height=1;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;check(dev->CreateCommittedResource(&h,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&vb)));vbBytes=bytes;}void* data;D3D12_RANGE range{0,0};check(vb->Map(0,&range,&data));memcpy(data,feet.data(),sizeof(feet));
+    memcpy(static_cast<char*>(data)+sizeof(feet),v.data(),bytes-sizeof(feet));vb->Unmap(0,nullptr);}
 public:
  Visual visual;
  bool hasEffects()const {return post&&scene;}
  const std::string& effectFailure()const {return effectError;}
- Camera camera;bool grid=true;Renderer()=default;~Renderer(){try{waitGpu();}catch(...){}if(event_)CloseHandle(event_);}Renderer(const Renderer&)=delete;Renderer&operator=(const Renderer&)=delete;
+ Camera camera;bool grid=false;Renderer()=default;~Renderer(){try{waitGpu();}catch(...){}if(event_)CloseHandle(event_);}Renderer(const Renderer&)=delete;Renderer&operator=(const Renderer&)=delete;
  void init(HWND hwnd,bool forceWarp=false){hwnd_=hwnd;RECT r;GetClientRect(hwnd,&r);w_=std::max(1L,r.right);h_=std::max(1L,r.bottom);ComPtr<IDXGIFactory4> fac;check(CreateDXGIFactory2(0,IID_PPV_ARGS(&fac)));if(forceWarp||FAILED(D3D12CreateDevice(nullptr,D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&dev)))){ComPtr<IDXGIAdapter> warp;check(fac->EnumWarpAdapter(IID_PPV_ARGS(&warp)));check(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&dev)));}D3D12_COMMAND_QUEUE_DESC q{};check(dev->CreateCommandQueue(&q,IID_PPV_ARGS(&queue)));DXGI_SWAP_CHAIN_DESC1 sd{};sd.Width=w_;sd.Height=h_;sd.Format=DXGI_FORMAT_R8G8B8A8_UNORM;sd.SampleDesc.Count=1;sd.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;sd.BufferCount=2;sd.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;ComPtr<IDXGISwapChain1> s;check(fac->CreateSwapChainForHwnd(queue.Get(),hwnd,&sd,nullptr,nullptr,&s));check(s.As(&swap));fac->MakeWindowAssociation(hwnd,DXGI_MWA_NO_ALT_ENTER);D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;hd.NumDescriptors=3;check(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&rtv)));stride=dev->GetDescriptorHandleIncrementSize(hd.Type);hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;hd.NumDescriptors=1;check(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&dsv)));targets();pipe();check(dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&alloc)));check(dev->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,alloc.Get(),pso.Get(),IID_PPV_ARGS(&cmd)));check(cmd->Close());check(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));event_=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!event_)throw std::runtime_error("CreateEvent");ready=true;}
  void resize(UINT w,UINT h){if(!ready||!w||!h||(w==w_&&h==h_))return;waitGpu();for(auto&r:rt)r.Reset();depth.Reset();scene.Reset();check(swap->ResizeBuffers(2,w,h,DXGI_FORMAT_R8G8B8A8_UNORM,0));w_=w;h_=h;targets();effectTarget();}
  XMMATRIX viewProjection(const Room&r)const{float d=types[r.type].width*2.1f;XMVECTOR center=XMVectorSet(camera.panX,types[r.type].height*.5f,camera.panZ,1);XMVECTOR eye=XMVectorAdd(center,XMVectorSet(d*std::cos(camera.elev)*std::sin(camera.yaw),d*std::sin(camera.elev),d*std::cos(camera.elev)*std::cos(camera.yaw),0));
@@ -186,7 +246,7 @@ public:
     // viewport below a wrapped style bar. Picking uses this same matrix.
     auto t=types[r.type];
     float ar=float(w_)/std::max(1u,h_);
-    float fullHeight=std::hypot(t.width*1.415f+.22f,t.height)*1.035f;
+    float fullHeight=std::hypot(t.width*1.415f+.32f,t.height+.5f)*1.05f;
     float width=std::max(t.width*1.62f,ar*fullHeight)/camera.zoom;
     float height=width/ar;
     return XMMatrixLookAtLH(eye,center,XMVectorSet(0,1,0,0))*XMMatrixOrthographicLH(width,height,.05f,100.f);}
@@ -237,19 +297,35 @@ public:
     v.reserve(150000);
     auto t=types[r.type];
     float w=t.width,h=w/2;
-    box(v,{w,.16f,w},{0,-.08f,0},0xC6B19B);
+    box(v,{w,.15f,w},{0,-.075f,0},0xE2B084);
+    for(auto& pt:v)pt.glow=-1; // procedural oak, no user furniture shares this tag
+    box(v,{w+.08f,.055f,w+.08f},{0,-.15f,0},0xFFCE86);
+    box(v,{w+.06f,.17f,w+.06f},{0,-.26f,0},0x604461);
+    box(v,{w-.12f,.05f,w-.12f},{0,-.37f,0},0xEFB575);
     if(grid)for(float a=-h;a<=h+.001f;a+=.5f) {
-        box(v,{.012f,.006f,w},{a,.002f,0},0xAD9D8E);
-        box(v,{w,.006f,.012f},{0,.002f,a},0xAD9D8E);
+        box(v,{.012f,.006f,w},{a,.002f,0},0xA37866);
+        box(v,{w,.006f,.012f},{0,.002f,a},0xA37866);
     }
     float sx=std::sin(camera.yaw)>0?-1.f:1.f,sz=std::cos(camera.yaw)>0?-1.f:1.f;
-    box(v,{.10f,t.height,w+.10f},{sx*(h+.049f),t.height/2,sz*.05f},0xA6B7B6);
-    box(v,{w,t.height,.10f},{0,t.height/2,sz*(h+.049f)},0xD6DED2);
+    box(v,{.10f,t.height,w+.10f},{sx*(h+.049f),t.height/2,sz*.05f},0xB1BED0);
+    box(v,{w,t.height,.10f},{0,t.height/2,sz*(h+.049f)},0xF2DDC4);
+    auto moulding=[&](float y,float thick,float side,uint32_t tint){
+        box(v,{side,thick,w+.12f},{sx*(h+.046f),y,sz*.04f},tint);
+        box(v,{w,thick,side},{0,y,sz*(h+.046f)},tint);
+    };
+    moulding(t.height,.09f,.16f,0xCE8E62);
+    moulding(t.height-.075f,.042f,.135f,0xFFCD84);
+    moulding(.08f,.16f,.148f,0xB77657);
+    moulding(.175f,.036f,.16f,0xF7CAA1);
     const UINT roomEnd=UINT(v.size());
+    Footprints feet{};UINT numFeet=0;
     auto drawItem=[&](const Item&i,bool candidate) {
         for(auto&p:i.parts)append(v,p,i,p.color,p.glow);
-        if(i.id!=selected&&!candidate)return;
         auto b=bounds(i);
+        if(b.lo.y<.15f&&b.hi.y>.12f&&numFeet<feet.size())
+            feet[numFeet++]={(b.lo.x+b.hi.x)*.5f,(b.lo.z+b.hi.z)*.5f,
+                             (b.hi.x-b.lo.x)*.5f,(b.hi.z-b.lo.z)*.5f};
+        if(i.id!=selected&&!candidate)return;
         float xl=b.hi.x-b.lo.x,zl=b.hi.z-b.lo.z;
         uint32_t c=candidate?(validate(r,i,excluded).empty()?0x30DFB0:0xFF574F):0xF3CE73;
         for(float z:{b.lo.z-.02f,b.hi.z+.02f})
@@ -261,7 +337,7 @@ public:
     if(preview)drawItem(*preview,true);
     const UINT geometry=UINT(v.size());
     v.insert(v.end(),markers.begin(),markers.end());
-    upload(v);
+    upload(v,feet);
 
     UINT ix=swap->GetCurrentBackBufferIndex();
     auto* back=rt[ix].Get();
@@ -303,11 +379,15 @@ public:
     XMFLOAT4X4 matrix;
     XMStoreFloat4x4(&matrix,viewProjection(r));
     cmd->SetGraphicsRoot32BitConstants(0,16,&matrix,0);
-    UINT options[]={style?1u:0u,roomEnd,h_,UINT(visual.strength)};
+    cmd->SetGraphicsRootShaderResourceView(2,vb->GetGPUVirtualAddress());
+    UINT options[]={3u,w_,h_,numFeet};
     cmd->SetGraphicsRoot32BitConstants(0,4,options,16);
     cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    D3D12_VERTEX_BUFFER_VIEW bv{vb->GetGPUVirtualAddress(),UINT(v.size()*sizeof(Vertex)),sizeof(Vertex)};
+    D3D12_VERTEX_BUFFER_VIEW bv{vb->GetGPUVirtualAddress()+sizeof(Footprints),UINT(v.size()*sizeof(Vertex)),sizeof(Vertex)};
     cmd->IASetVertexBuffers(0,1,&bv);
+    cmd->DrawInstanced(3,1,0,0);
+    options[0]=style?1u:0u;options[1]=roomEnd;
+    cmd->SetGraphicsRoot32BitConstants(0,4,options,16);
     cmd->DrawInstanced(geometry,1,0,0);
 
     if(style) {
@@ -316,7 +396,7 @@ public:
         ID3D12DescriptorHeap* heaps[]={srv.Get()};
         cmd->SetDescriptorHeaps(1,heaps);
         cmd->SetGraphicsRootDescriptorTable(1,srv->GetGPUDescriptorHandleForHeapStart());
-        options[0]=style;options[1]=w_;
+        options[0]=style;options[1]=w_;options[3]=UINT(visual.strength);
         cmd->SetGraphicsRoot32BitConstants(0,4,options,16);
         cmd->SetPipelineState(post.Get());
         cmd->DrawInstanced(3,1,0,0);

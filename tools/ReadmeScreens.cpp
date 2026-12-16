@@ -59,7 +59,7 @@ void ensureJapanese(App& app) {
 
 Renderer::Pixels viewport(App& app) {
     Renderer::Pixels rgb;
-    app.render->draw(app.shownRoom(),app.selected,app.preview,app.replaceId,&rgb);
+    app.render->draw(app.shownRoom(),app.viewing?0:app.selected,app.preview,app.replaceId,&rgb);
     return rgb;
 }
 
@@ -79,7 +79,7 @@ void editor(App& app,const char* name) {
     if(!dc||!dib||!data)throw std::runtime_error("Capture buffer allocation failed");
     auto old=SelectObject(dc,dib);
     RECT area{0,0,h.biWidth,-h.biHeight};
-    FillRect(dc,&area,app.bg);
+    app.paintBackground(dc,area.right,area.bottom);
     POINT at{};
     for(HWND child=GetWindow(app.win,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) {
         if(!IsWindowVisible(child))continue;
@@ -127,6 +127,13 @@ void photograph(App& app) {
     render.grid=false;
     editor(app,"editor.png");
     app.select(0);
+    editor(app,"welcome.png");
+    app.command(ROOM_TAB,BN_CLICKED);
+    editor(app,"rooms.png");
+    app.command(ROOM_TAB,BN_CLICKED);
+    app.toggleView();
+    editor(app,"showcase.png");
+    app.toggleView();
     png("standard.png",viewport(app));
     for(int k:{1,2,4,6,7,8,9,11,12,13}) {
         render.visual.select(k);
@@ -139,7 +146,9 @@ void photograph(App& app) {
     SendMessageW(app.c[ROOMS],LB_SETCURSEL,0,0);
     app.command(ROOMS,LBN_SELCHANGE);
     app.select(app.e.room().items.at(1).id);
+    app.command(ITEM_TAB,BN_CLICKED);
     editor(app,"workshop.png");
+    app.command(ITEM_TAB,BN_CLICKED);
     app.command(DUP,0);
     if(!app.preview)throw std::runtime_error("No duplicate candidate");
     render.camera.zoom=1.75f;render.camera.panZ=1.15f;

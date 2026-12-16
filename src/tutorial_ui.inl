@@ -30,30 +30,14 @@ void buildPractice() {
     ctrl(L"STATIC",L"",SS_LEFT|SS_NOPREFIX,GUIDE);
     button(EXAMPLE,L"例文を入れる");
     button(RESTART,L"最初から");
-    ctrl(L"STATIC",L"練習内容は保存されません。\r\n「作品に戻る」で元の編集を再開します。",SS_LEFT,PRACTICE_NOTE);
+    ctrl(L"STATIC",L"練習内容は保存されません。\r\nF1 で作品に戻ります。",SS_LEFT,PRACTICE_NOTE);
     practiceControls(false);
 }
 
 void practiceControls(bool on) {
     set(heading,on?L"PROMPT ROOM / 練習室":L"PROMPT ROOM / 家具工房");
     set(c[PRACTICE],on?L"作品に戻る   F1":L"練習   F1");
-    for(int id:{ROOMS,ROOM_NAME,SIZE,NEW_ROOM,DUP_ROOM,DEL_ROOM,FREE_MODE,AI_MODE,INSTALL,STOP})
-        ShowWindow(c[id],on?SW_HIDE:SW_SHOWNA);
     for(int id:{SAVE,LOAD,EXPORT,COPY_ROOM})EnableWindow(c[id],!on);
-    for(int id:{GUIDE,EXAMPLE,RESTART,PRACTICE_NOTE})ShowWindow(c[id],on?SW_SHOWNA:SW_HIDE);
-    for(int k=0;k<Tutorial::Count;++k)
-        ShowWindow(c[LESSON_FIRST+k],on&&k<practice->lesson.total?SW_SHOWNA:SW_HIDE);
-}
-void layoutPractice(int width,int rx) {
-    auto place=[&](int id,int x,int y,int w,int h) {
-        MoveWindow(c[id],px(x),px(y),px(w),px(h),TRUE);
-    };
-    place(PRACTICE,width-150,12,138,30);
-    for(int k=0;k<Tutorial::Count;++k)place(LESSON_FIRST+k,12,82+k*34,228,30);
-    place(GUIDE,12,226,228,88);
-    place(EXAMPLE,12,318,119,30);
-    place(RESTART,136,318,104,30);
-    place(PRACTICE_NOTE,rx,514,326,75);
 }
 
 std::wstring exampleText() {
@@ -92,7 +76,7 @@ std::wstring instruction() {
         return selected ? L"明かりをひとつ足します。\r\n右の欄に「黄色く光るランプ」\r\nと入れ、「別家具として生成」\r\nを押します。"
                         : L"右の「家具をつくる」に\r\n「黄色く光るランプ」と入力。\r\n「家具を生成」を押して\r\n好きな場所に置きます。";
     case Tutorial::Style:
-        return L"中央上の「画風」で標準以外を\r\n選びます。おすすめは夕暮れ。\r\nビューで V キーを押しても\r\n切り替えられます。";
+        return L"画面下の画風一覧で標準以外を\r\n選びます。おすすめは夕暮れ。\r\nビューで V キーを押しても\r\n切り替えられます。";
     default:
         return L"練習完了！\r\nこのまま自由に試せます。\r\nF1 で元の作品に戻ります。";
     }
@@ -161,7 +145,7 @@ void leavePractice() {
     syncStyles();
     refresh(false);
     if(preview)previewStatus();
-    SetFocus(focus&&focus!=c[PRACTICE]&&IsChild(win,focus)&&IsWindowEnabled(focus)?focus:view);
+    SetFocus(focus&&focus!=c[PRACTICE]&&IsChild(win,focus)&&IsWindowEnabled(focus)&&(GetWindowLongPtrW(focus,GWL_STYLE)&WS_VISIBLE)?focus:view);
 }
 
 void togglePractice() {

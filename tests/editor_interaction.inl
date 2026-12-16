@@ -111,34 +111,61 @@ int editorInteraction(App& app) {
     app.save(false);
     checkState(readFile(path)==rooms&&readFile(dir/"project.json.corrupt")=="broken"&&
                readFile(backup)==rooms&&!fs::exists(dir/"project.json.part"),"Preserve corrupt copy");
-    const auto layoutCheck=[&](int logicalWidth) {
-        // A desktop may constrain the top-level window. Test the actual
-        // child HWNDs at exact client widths, independently of its work area.
-        app.layoutClient(logicalWidth,780);
+    auto visible=[&](int id){return bool(GetWindowLongPtrW(app.c.at(id),GWL_STYLE)&WS_VISIBLE);};
+    auto checkLayout=[&](int width,int height){
+        app.layoutClient(width,height);
         RECT viewport{};
         GetWindowRect(app.view,&viewport);
-        std::printf("Client %d DIP, viewport %ld px at %d dpi\n",
-                    logicalWidth,viewport.right-viewport.left,app.dpi);
-        checkState(std::abs(viewport.right-viewport.left-app.px(logicalWidth-602))<=1,
-                   "Viewport width");
-        std::vector<RECT> seen;
-        for(int id:{STYLE_PREV,STYLE_LIST,STYLE_NEXT,STYLE_LEVEL,STYLE_COMPARE}){
-            RECT box{};
-            GetWindowRect(app.c.at(id),&box);
-            checkState(box.left>=viewport.left-1&&box.right<=viewport.right+1&&
-                       box.bottom<=viewport.top&&box.right>box.left&&box.bottom>box.top,"Bar outside viewport");
-            for(const auto& other:seen){
+        std::printf("Client %d DIP, viewport %ld px at %d dpi\\n",
+                    width,viewport.right-viewport.left,app.dpi);
+        int expected=width-(app.viewing?0:app.drawer?656:364);
+        checkState(std::abs(viewport.right-viewport.left-app.px(expected))<=1,"Viewport width");
+        std::vector<RECT> seen{viewport};
+        for(auto [id,h]:app.c){
+            if(!visible(id))continue;
+            RECT box{};GetWindowRect(h,&box);
+            RECT client=box;
+            MapWindowPoints(nullptr,app.win,reinterpret_cast<POINT*>(&client),2);
+            checkState(client.left>=0&&client.right<=app.px(width)+1&&
+                       client.top>=0&&client.bottom<=app.px(height)+1&&box.bottom>box.top,"Outside client");
+            for(auto other:seen){
                 RECT hit{};
-                checkState(!IntersectRect(&hit,&box,&other),"Overlapping controls");
+                if(IntersectRect(&hit,&box,&other)){
+                    std::fprintf(stderr,"Overlap control %d at %ld,%ld\\n",id,hit.left,hit.top);
+                    checkState(false,"Overlapping controls");
+                }
             }
             seen.push_back(box);
         }
-        return seen.back().top>seen.front().bottom;
     };
-    checkState(layoutCheck(1114),"Compact layout");
-    checkState(layoutCheck(1157),"Bar just below breakpoint");
-    checkState(!layoutCheck(1158),"Bar at breakpoint");
-    checkState(!layoutCheck(1424),"Wide layout");
+    app.selected=0;app.refresh(true);
+    checkState(!visible(ROOMS)&&visible(ROOM_TAB)&&!visible(DUP)&&visible(SAMPLE_FIRST)&&
+               !visible(STYLE_LEVEL)&&!visible(AI_MODE),"Quiet start");
+    app.command(SAMPLE_FIRST,BN_CLICKED);
+    checkState(get(app.c[PROMPT])==app.prompts[0]&&!app.preview,"Sample fills shared draft");
+    bool oldGrid=app.render->grid;
+    app.toggleView();
+    checkState(app.viewing&&!visible(ROOM_TAB)&&!visible(PROMPT)&&!app.render->grid,"View without aids");
+    checkLayout(1360,808);
+    key(VK_DELETE);key(VK_ESCAPE);
+    checkState(!app.viewing&&oldGrid==app.render->grid&&get(app.c[PROMPT])==app.prompts[0]&&
+               fingerprint()==rooms,"Restore controls, draft and grid");
+    app.refresh(true);
+    app.render->visual.select(1);app.syncStyles();
+    for(int width:{1114,1359,1360,1424}){
+        checkLayout(width,650);
+        for(int id:{ROOM_TAB,ITEM_TAB,MODE_TAB}){
+            app.command(id,BN_CLICKED);
+            checkState(visible(ROOMS)==(id==ROOM_TAB)&&visible(ITEMS)==(id==ITEM_TAB)&&
+                       visible(AI_MODE)==(id==MODE_TAB)&&visible(STYLE_COMPARE),"One drawer");
+            checkLayout(width,650);
+        }
+        app.command(MODE_TAB,BN_CLICKED);
+    }
+    app.render->visual={};app.syncStyles();
+    app.selected=initialDesk.id;app.refresh(true);
+    checkState(visible(DUP)&&visible(OTHER)&&!visible(SAMPLE_FIRST),"Selected actions");
+    for(int height:{650,720,808,910})checkLayout(1114,height);
     app.layout();
     checkState(app.render->hasEffects(),"No style post-process pipeline");
     app.selected=initialDesk.id;
@@ -147,6 +174,9 @@ int editorInteraction(App& app) {
     app.command(MOVE,0);
     auto panX=app.render->camera.panX;
     checkState(app.preview.has_value()&&!e.canUndo(),"Begin saved preview");
+    app.toggleView();
+    checkState(!app.viewing&&visible(CONFIRM)&&!visible(PROMPT)&&!visible(DUP),"Preview takes priority");
+    checkLayout(1114,650);
     app.command(STYLE_PREV,0);
     auto& visual=app.render->visual;
     checkState(visual.active()==styleCount-1,"Previous wraps");
