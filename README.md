@@ -1,7 +1,7 @@
 # Prompt Room DX12 — 家具工房
 
 Windows PC向けのネイティブ3D家具制作ゲーム。ブラウザ・Node.js・Three.js・Dockerを実行に必要としません。
-**v0.1 / 本番リポジトリの初期実装。** 設計書は [docs/README.md](docs/README.md) を参照。設計書の提案全部が完成したわけではありません。
+**v0.2 / Windows x64** 設計書は [docs/README.md](docs/README.md) を参照。設計書の提案全部が完成したわけではありません。
 
 ## Windowsで起動
 
@@ -13,6 +13,7 @@ GitHub Actions の「Windows native build」が成功した場合、実行ペー
     cmake --build build --config Release
     ctest --test-dir build -C Release --output-on-failure
     cmake --install build --config Release --prefix out
+    pwsh -File tools/Stage-QwenRuntime.ps1 -Package ./out
     .\out\PromptRoomDX12.exe
 
 CIではWindowsのEXEビルド、ルールテスト、およびWARPを用いるD3D12初期化・描画・リサイズのスモークテストを実行します。実GPUと操作画面を使ったWindowsでのプレイ確認は未実施。GPU非対応時はWARPを試行。推奨GPU、fps、AI品質は未確定です。
@@ -28,9 +29,13 @@ CIではWindowsのEXEビルド、ルールテスト、およびWARPを用いるD
 - 部屋複製、削除（Undo可能）、他室コピー、名前変更、プロジェクトの保存・JSON書出・読込を実装。保存先は LocalAppData/PromptRoomDX12/project.json。自動保存と直前世代のバックアップあり。
 
 ## Qwen（任意）
-起動時はデモ生成器が既定で、AIとは区別しています。Qwenモード用に別途、公式 llama.cpp の信頼できるWindows CPU版ランタイムを runtime/ に展開してください。ランタイムの詳細: [tools/RUNTIME.md](tools/RUNTIME.md)。
+GitHub Actions の配布ZIPには [llama.cpp b12977](https://github.com/ggml-org/llama.cpp/releases/tag/b12977) のWindows x64 CPU版を同梱します。ZIPを全部展開し、EXEの横に assets と runtime を置いたまま起動してください。自分でビルドする場合のみ、上記の PowerShell 7 の手順でランタイムを取得してください。デモ生成だけなら省略できます。[ビルド時の同梱処理](tools/Stage-QwenRuntime.ps1)で配布元の SHA-256 と照合します。
 
-ゲームの「Qwenモデル導入」ボタンは明示確認後に公式 Qwen2.5-0.5B-Instruct Q4_K_M GGUF 約491 MBを取得し、固定SHA-256で検証します。モデルはユーザーのLocalAppDataに置かれます。モデル導入後にQwenを選んで生成してください。CLI互換性と実モデルの推論はWindowsで未検証です。失敗時は元の家具を保持し、自動でデモ結果に偽装しません。
+1. 起動時はデモ生成です。右下の「Qwenを導入」を押すと、確認後に公式 Qwen2.5-0.5B-Instruct Q4_K_M GGUF（約491 MB）を取得します。SHA-256で照合し、LocalAppData/PromptRoomDX12/models に保存します。
+2. 導入直後はQwenが選択されます。再起動後は「Qwen ローカル」を選んでください。再ダウンロードは不要です。
+3. 「青い立方体の小さなスツール」などと入力し、生成を押します。生成時もハッシュを確認し、候補は確定するまで保存しません。失敗時は既存家具を残し、デモへの切り替えは手動とします。
+
+推論はCPUのみで行います。生成時間や指示への一致度はPCと指示内容で異なります。モデルは配布ファイルに含みません。作品JSONにはプロンプトが含まれるので、共有前に内容を確認してください。
 
 モデル配布元・リビジョン:
 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/commit/6dd44a1fb35d11b5d1b28902876ce3cc9e882d0e
@@ -52,3 +57,5 @@ OSに依存しないテストだけは一般的なC++20コンパイラで実行�
     ./core_tests
 
 設計根拠・UX比較・要件追跡・QA計画: [docs/README.md](docs/README.md)。
+
+Windowsの実モデル試験は手動ワークフローの test_qwen または main のコミットメッセージに [test-qwen] を含めて有効化します。CIの一時ディレクトリへモデルを取得して日本語の固定例を1件生成し、部品の妥当性、配置、セーブの往復を確認します。モデルや実行結果のJSONは配布物に含めません。

@@ -1,12 +1,7 @@
-# Optional Qwen runtime
+# Windows x64 CPU runtime
 
-The game works in Demo mode with no model, runtime, server, or network.
-For local Qwen, obtain a trusted official Windows x64 CPU build of llama.cpp from:
-https://github.com/ggml-org/llama.cpp/releases
+The packaged game includes llama-completion.exe, CPU libraries, and notices from the official [llama.cpp b12977 release](https://github.com/ggml-org/llama.cpp/releases/tag/b12977) (v1.1.1, commit 1579b02545274244eb159d204218d8dfab37baf0). The packaging script verifies the Windows CPU zip before extraction. The application launches this helper only for local Qwen generation. No server or cloud inference is needed.
 
-Check its vendor, release page and integrity before use. Extract the runtime executable llama-cli.exe and its required DLLs into this runtime folder. Do not add untrusted DLLs. No runtime is automatically downloaded or executed during application start.
+For a source build, run tools/Stage-QwenRuntime.ps1 -Package ./out in PowerShell 7 after installing the CMake target. Extract the complete distribution into a clean directory. Keep runtime and assets next to PromptRoomDX12.exe. Do not mix DLLs from older releases.
 
-The game invokes llama-cli as a direct child process only after selecting Qwen and generating. It requires CLI support for --offline, --single-turn, --simple-io, --grammar-file, --no-display-prompt, --log-disable, --no-show-timings, -m, -f, -n, -c, -t, -ngl and --temp. CLI versions are not yet tested/pinned. If the version is incompatible, Qwen mode reports an error and preserves the current room; Demo remains available. The external runtime is not yet bundled. Its license applies separately.
-
-Use the game's Qwen model installation button to download the fixed official GGUF (about 491 MB) over HTTPS; SHA-256 is verified before installation and before every local inference. The model's license is Apache-2.0; see its model card:
-https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF
+The [official Qwen model](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) is an optional in-game download, separate from the runtime. The downloader checks SHA-256. Model files and private prompt data are not part of the package.

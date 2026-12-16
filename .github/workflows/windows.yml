@@ -4,21 +4,42 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      test_qwen:
+        description: 'Download the pinned GGUF on the runner and test local inference'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   windows:
     runs-on: windows-2022
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Configure x64
         run: cmake -S . -B build -A x64
       - name: Compile native executable
         run: cmake --build build --config Release --parallel
-      - name: Run core tests
+      - name: Run editor and D3D12 tests
         run: ctest --test-dir build -C Release --output-on-failure
       - name: Stage portable Windows build
         run: cmake --install build --config Release --prefix package
+      - name: Bundle verified llama.cpp CPU runtime
+        shell: pwsh
+        run: ./tools/Stage-QwenRuntime.ps1 -Package ./package
+      - name: Test model install, CPU generation and placement
+        if: inputs.test_qwen || (github.event_name == 'push' && contains(github.event.head_commit.message, '[test-qwen]'))
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          cmake --build build --config Release --target qwen_integration
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          Copy-Item -Path package/runtime/* -Destination build/Release/runtime/ -Recurse -Force
+          & ./build/Release/qwen_integration.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Qwen integration failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: PromptRoomDX12-Windows-x64
