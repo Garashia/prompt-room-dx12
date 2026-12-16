@@ -181,7 +181,7 @@ struct App{
  render=std::make_unique<Renderer>();render->init(view,testMode);
  if(testMode)syncStyles();else restoreStyles();
  if(!render->hasEffects())status(L"画風を初期化できないため、標準表示で続行します。");
- refresh(true);if(get(c[STATUS]).empty())status(wide(e.room().name)+L" を開きました。");
+ refresh(true);if(get(c[STATUS]).empty())roomOpened();
  if(!testMode)SetTimer(win,1,30,nullptr);}
  int px(int n){return MulDiv(n,dpi,96);}
  void layout(){
@@ -205,6 +205,7 @@ struct App{
     }
  }}
  void status(std::wstring s){set(c[STATUS],s);}
+ void roomOpened(){status(L"「"+wide(e.room().name)+L"」を開きました。");}
  Item* item(){for(auto&i:e.room().items)if(i.id==selected)return &i;return nullptr;}
  bool allowDiscard(){if(get(c[PROMPT])==loadedPrompt)return true;if(testMode)return false;return MessageBoxW(win,L"未適用のプロンプトを破棄しますか？",L"下書き",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES;}
  void mark(){if(practice)return;dirty=true;changed=std::chrono::steady_clock::now();}
@@ -375,7 +376,7 @@ struct App{
  void command(int id,int code){
  if(practiceCommand(id,code))return;
  if(id>=STYLE_PREV&&id<=STYLE_COMPARE){styleCommand(id,code);return;}
- if(id==ROOMS&&code==LBN_SELCHANGE){int k=int(SendMessageW(c[ROOMS],LB_GETCURSEL,0,0));if(k>=0&&k<int(e.project.rooms.size())&&k!=e.project.active&&!job&&!preview&&allowDiscard()){e.project.active=k;selected=0;mark();refresh(true);render->camera={};}else refresh(false);return;}if(id==ITEMS&&code==LBN_SELCHANGE){int k=int(SendMessageW(c[ITEMS],LB_GETCURSEL,0,0));if(k>=0&&k<int(e.room().items.size()))select(e.room().items[k].id);return;}if(id==AI_MODE&&code==CBN_SELCHANGE){refresh(false);return;}if(code!=BN_CLICKED)return;
+ if(id==ROOMS&&code==LBN_SELCHANGE){int k=int(SendMessageW(c[ROOMS],LB_GETCURSEL,0,0));if(k>=0&&k<int(e.project.rooms.size())&&k!=e.project.active&&!job&&!preview&&allowDiscard()){e.project.active=k;selected=0;mark();refresh(true);render->camera={};roomOpened();}else refresh(false);return;}if(id==ITEMS&&code==LBN_SELCHANGE){int k=int(SendMessageW(c[ITEMS],LB_GETCURSEL,0,0));if(k>=0&&k<int(e.room().items.size()))select(e.room().items[k].id);return;}if(id==AI_MODE&&code==CBN_SELCHANGE){refresh(false);return;}if(code!=BN_CLICKED)return;
  if(id==STOP&&job){job->cancel=true;status(L"処理を取り消しています…");return;}if(id==SAVE){save();return;}if(id==EXPORT){if(auto p=chooseFile(true)){atomicSave(*p,e.project);status(L"書き出しました。");}return;}if(id==GRID){render->grid=!render->grid;return;}if(id==RESET){render->camera={};return;}if(job)return;
  if(id==CANCEL){cancelPreview();return;}if(id==CONFIRM){confirm();return;}if(id==ROT_L){adjust(0,0,-pi/4,0);return;}if(id==ROT_R){adjust(0,0,pi/4,0);return;}if(id==SCALE_DOWN){adjust(0,0,0,-.1f);return;}if(id==SCALE_UP){adjust(0,0,0,.1f);return;}if(id==MOVE_LEFT){adjust(-.5f,0,0,0);return;}if(id==MOVE_RIGHT){adjust(.5f,0,0,0);return;}if(id==MOVE_UP){adjust(0,-.5f,0,0);return;}if(id==MOVE_DOWN){adjust(0,.5f,0,0);return;}if(preview)return;
  switch(id){case GENERATE:generate(false);break;case OTHER:generate(true);break;case NEW_ITEM:if(selected){select(0);}else if(allowDiscard()){loadedPrompt=L"";set(c[PROMPT],L"");}break;case INSTALL:install();break;case MOVE:if(auto*i=item())showPreview(*i,i->id);break;case DUP:if(auto*i=item();i&&allowDiscard()){Item q=*i;q.name="Copy "+clipUtf8(q.name,300);q.x+=.5f;showPreview(q,0);}break;
@@ -387,7 +388,7 @@ struct App{
  case DEL_ROOM:if(e.project.rooms.size()<=1){status(L"最後の部屋は削除できません。");break;}if(allowDiscard()&&MessageBoxW(win,(L"「"+wide(e.room().name)+L"」を削除しますか？ Undoで復旧可能です。").c_str(),L"部屋削除",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES){save(false);if(e.deleteRoom()){mark();selected=0;refresh(true);status(L"部屋を削除しました。");}}break;
  case FREE_MODE:{auto&r=e.room();bool desired=SendMessageW(c[FREE_MODE],BM_GETCHECK,0,0)==BST_CHECKED;if(!desired){Room tmp=r;tmp.free=false;for(auto&i:tmp.items)if(!validate(tmp,i,i.id).empty()){refresh(false);status(L"重複している家具を整理してから切り替えてください。");return;}}if(desired!=r.free){e.checkpoint();r.free=desired;mark();}refresh(false);break;}
  case UNDO:case REDO:if(allowDiscard()&&(id==UNDO?e.undo():e.redo())){selected=0;mark();refresh(true);status(id==UNDO?L"元に戻しました。":L"やり直しました。");}break;
- case LOAD:if(allowDiscard()){if(auto p=chooseFile(false)){auto q=fromJson(Parser(readFile(*p)).parse());if(MessageBoxW(win,L"ファイルの作品に切り替えますか？ 現在の作品を先に保存します。",L"読込",MB_YESNO|MB_DEFBUTTON2)==IDYES){save(false);e.replace(std::move(q));selected=0;mark();refresh(true);status(L"読み込みました。");}}}break;
+ case LOAD:if(allowDiscard()){if(auto p=chooseFile(false)){auto q=fromJson(Parser(readFile(*p)).parse());if(MessageBoxW(win,L"ファイルの作品に切り替えますか？ 現在の作品を先に保存します。",L"読込",MB_YESNO|MB_DEFBUTTON2)==IDYES){save(false);e.replace(std::move(q));selected=0;mark();refresh(true);roomOpened();}}}break;
  default:break;}}
  void timer(){if(job){if(job->done){auto j=std::move(job);if(j->thread.joinable())j->thread.join();refresh(false);if(j->cancel){status(L"処理を取り消しました。");}else if(!j->error.empty()){status(L"処理失敗： "+wide(j->error));}else if(j->installing){SendMessageW(c[AI_MODE],CB_SETCURSEL,1,0);syncModelUI();status(L"Qwenの検証が完了しました。次の家具は端末内で生成します。");}else if(j->result&&j->room==e.room().id&&j->target==selected){showPreview(std::move(*j->result),j->target);}else if(j->result&&j->room==e.room().id&&j->target==0){showPreview(std::move(*j->result),0);}else status(L"生成先が変更されたため結果を破棄しました。");}else if(job->installing&&!job->cancel)status(L"Qwenを取得・検証中  "+std::to_wstring(job->progress.load()/1000000)+L" MB / 約491 MB");}
  if(!practice&&dirty&&std::chrono::steady_clock::now()-changed>std::chrono::seconds(2)){try{save(false);}catch(const std::exception&x){changed=std::chrono::steady_clock::now()+std::chrono::seconds(10);status(L"自動保存失敗： "+wide(x.what()));}}

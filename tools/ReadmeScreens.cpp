@@ -121,6 +121,7 @@ void photograph(App& app) {
     if(!render.hasEffects())throw std::runtime_error(render.effectFailure());
     app.e.replace(fromJson(Parser(readFile("examples/starlight.json")).parse()));
     app.refresh(true);
+    app.roomOpened();
     app.select(app.e.room().items.at(1).id);
     render.camera.zoom=1.055f;
     render.grid=false;
