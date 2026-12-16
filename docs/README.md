@@ -1,6 +1,8 @@
 # Prompt Room Native — ゲーム設計書一式
 
-**Prompt Room Native — v0.3 / 2026-12-16**
+**Prompt Room Native — v0.4 / 2026-12-16**
+
+チュートリアルは [調査ノート](00_research/05_tutorial.md) と [練習室の設計・受入試験](02_ux/05_tutorial.md) を参照。初回から通常の編集画面で始まり、右上の「練習」か F1 でのみ開く。
 
 画風の差分は [UI仕様](02_ux/04_visual_styles.md) と [描画仕様](03_technical/05_visual_styles.md) を参照。v0.2各章には未実装の提案を含む。現行版の機能は [配布版の説明](../README.md) に記載。
 
@@ -22,6 +24,7 @@
 | | [02_game_ux_benchmark.md](00_research/02_game_ux_benchmark.md) | MakeRoom、Furnish Master、Sims 4、Unpacking、House Flipper 2、Tiny Gladeの比較 |
 | | [03_sources.md](00_research/03_sources.md) | 資料索引・適用箇所 |
 | | [04_visual_styles.md](00_research/04_visual_styles.md) | 画風切替の製品事例と公開GDD |
+| | [05_tutorial.md](00_research/05_tutorial.md) | チュートリアルの先行事例・公開設計書・研究 |
 | 01_game | [01_vision.md](01_game/01_vision.md) | GDD、体験、範囲、MDA |
 | | [02_rules.md](01_game/02_rules.md) | 容量、配置、上限・失敗・小目標 |
 | | [03_rooms.md](01_game/03_rooms.md) | シーン、初回、複数部屋、プロジェクト |
@@ -29,6 +32,7 @@
 | | [02_input_accessibility.md](02_ux/02_input_accessibility.md) | PC操作、IME/DPI、アクセシビリティ |
 | | [03_art_audio.md](02_ux/03_art_audio.md) | 画作り、音、撮影、アセット |
 | | [04_visual_styles.md](02_ux/04_visual_styles.md) | 画風バーの位置、キー、比較、16種 |
+| | [05_tutorial.md](02_ux/05_tutorial.md) | 任意の練習室、課題、保存と復帰、受入試験 |
 | 03_technical | [01_engine.md](03_technical/01_engine.md) | D3D12、エンジン、性能 |
 | | [02_ai.md](03_technical/02_ai.md) | Qwen、モデル管理・検証・導入 |
 | | [03_data.md](03_technical/03_data.md) | アセット・配置分離、保存、履歴 |
