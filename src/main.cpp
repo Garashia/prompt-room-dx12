@@ -162,7 +162,7 @@ struct App{
  ctrl(L"LISTBOX",L"",LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|LBS_NOTIFY|WS_TABSTOP,ROOMS);edit(ROOM_NAME,L"新しい部屋");ctrl(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,SIZE);for(auto s:{L"S  6×6m",L"M  10×10m",L"L  14×14m"})SendMessageW(c[SIZE],CB_ADDSTRING,0,LPARAM(s));SendMessageW(c[SIZE],CB_SETCURSEL,1,0);
  button(NEW_ROOM,L"＋ 部屋作成");button(DUP_ROOM,L"部屋を複製");button(DEL_ROOM,L"部屋を削除");ctrl(L"BUTTON",L"自由配置（重複可）",BS_AUTOCHECKBOX|WS_TABSTOP,FREE_MODE);ctrl(L"LISTBOX",L"",LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|LBS_NOTIFY|WS_TABSTOP,ITEMS);
  edit(PROMPT,L"",true);SendMessageW(c[PROMPT],EM_SETLIMITTEXT,500,0);button(GENERATE,L"家具を生成");button(OTHER,L"別家具として生成");button(NEW_ITEM,L"＋ 新規");edit(NAME,L"");SendMessageW(c[NAME],EM_SETLIMITTEXT,80,0);button(RENAME,L"名前変更");button(DUP,L"複製");button(DELETE_ITEM,L"削除");button(COPY_ROOM,L"他室へコピー");button(MOVE,L"床を選んで移動");button(ROT_L,L"左 45°");button(ROT_R,L"右 45°");button(SCALE_DOWN,L"縮小");button(SCALE_UP,L"拡大");button(MOVE_LEFT,L"←");button(MOVE_RIGHT,L"→");button(MOVE_UP,L"↑");button(MOVE_DOWN,L"↓");button(CONFIRM,L"配置を確定");button(CANCEL,L"取消");
- button(UNDO,L"元に戻す");button(REDO,L"やり直す");button(SAVE,L"保存");button(LOAD,L"読込");button(EXPORT,L"書出");button(RESET,L"視点");button(GRID,L"グリッド");buildStyleBar();
+ button(UNDO,L"元に戻す");button(REDO,L"やり直す");button(SAVE,L"保存");button(LOAD,L"読込");button(EXPORT,L"書出");button(RESET,L"初期視点");button(GRID,L"グリッド");buildStyleBar();
  ctrl(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_TABSTOP,AI_MODE);SendMessageW(c[AI_MODE],CB_ADDSTRING,0,LPARAM(L"デモ生成（AIなし）"));SendMessageW(c[AI_MODE],CB_ADDSTRING,0,LPARAM(L"Qwen ローカル"));SendMessageW(c[AI_MODE],CB_SETCURSEL,0,0);button(INSTALL,L"Qwenモデル導入");button(STOP,L"処理を取消");ctrl(L"STATIC",L"",SS_LEFT,STATUS);
  buildPractice();buildAtelier();
  view=CreateWindowExW(0,L"PRView",L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|WS_TABSTOP,0,0,1,1,win,nullptr,inst,this);if(!view)throw std::runtime_error("viewport");fonts();layout();
@@ -356,7 +356,7 @@ struct App{
  if(id==ROOMS&&code==LBN_SELCHANGE){int k=int(SendMessageW(c[ROOMS],LB_GETCURSEL,0,0));if(k>=0&&k<int(e.project.rooms.size())&&k!=e.project.active&&!job&&!preview&&allowDiscard()){e.project.active=k;selected=0;mark();refresh(true);render->camera={};roomOpened();}else refresh(false);return;}if(id==ITEMS&&code==LBN_SELCHANGE){int k=int(SendMessageW(c[ITEMS],LB_GETCURSEL,0,0));if(k>=0&&k<int(e.room().items.size()))select(e.room().items[k].id);return;}if(id==AI_MODE&&code==CBN_SELCHANGE){refresh(false);return;}if(code!=BN_CLICKED)return;
  if(id==STOP&&job){job->cancel=true;status(L"処理を取り消しています…");return;}if(id==SAVE){save();return;}if(id==EXPORT){if(auto p=chooseFile(true)){atomicSave(*p,e.project);status(L"書き出しました。");}return;}if(id==GRID){render->grid=!render->grid;InvalidateRect(c[GRID],nullptr,FALSE);return;}if(id==RESET){render->camera={};return;}if(job)return;
  if(id==CANCEL){cancelPreview();return;}if(id==CONFIRM){confirm();return;}if(id==ROT_L){adjust(0,0,-pi/4,0);return;}if(id==ROT_R){adjust(0,0,pi/4,0);return;}if(id==SCALE_DOWN){adjust(0,0,0,-.1f);return;}if(id==SCALE_UP){adjust(0,0,0,.1f);return;}if(id==MOVE_LEFT){adjust(-.5f,0,0,0);return;}if(id==MOVE_RIGHT){adjust(.5f,0,0,0);return;}if(id==MOVE_UP){adjust(0,-.5f,0,0);return;}if(id==MOVE_DOWN){adjust(0,.5f,0,0);return;}if(preview)return;
- switch(id){case GENERATE:generate(false);break;case OTHER:generate(true);break;case NEW_ITEM:if(selected){select(0);}else if(allowDiscard()){loadedPrompt=L"";set(c[PROMPT],L"");}break;case INSTALL:install();break;case MOVE:if(auto*i=item())showPreview(*i,i->id);break;case DUP:if(auto*i=item();i&&allowDiscard()){Item q=*i;q.name="Copy "+clipUtf8(q.name,300);q.x+=.5f;showPreview(q,0);}break;
+ switch(id){case GENERATE:generate(false);break;case OTHER:generate(true);break;case NEW_ITEM:if(selected){select(0);}else if(allowDiscard()){loadedPrompt=L"";set(c[PROMPT],L"");}break;case INSTALL:install();break;case MOVE:if(auto*i=item())showPreview(*i,i->id);break;case DUP:if(auto*i=item();i&&allowDiscard()){Item q=*i;q.name=clipUtf8(q.name,300)+" の複製";q.x+=.5f;showPreview(q,0);}break;
  case COPY_ROOM:chooseCopyRoom();break;
  case DELETE_ITEM:if(selected&&allowDiscard()&&e.erase(selected)){selected=0;mark();refresh(true);status(L"削除しました。元に戻すことができます。");}break;
  case RENAME:if(auto*i=item()){auto n=narrow(get(c[NAME]));if(!n.empty()&&n.size()<=320){e.checkpoint();i->name=n;mark();refresh(false);status(L"名前を変更しました。");}}break;
@@ -502,7 +502,7 @@ struct App{
         break;
     case WM_KEYDOWN:
         if(viewing){
-            if(w==VK_ESCAPE)toggleView();
+            if(w==VK_ESCAPE&&!(l&(LPARAM(1)<<30)))toggleView();
             break;
         }
         if(w==VK_ESCAPE&&(l&(LPARAM(1)<<30)))break;

@@ -16,14 +16,14 @@ void buildAtelier(){
     ctrl(L"STATIC",L"",SS_LEFT,PLACE_HINT);
     ctrl(L"STATIC",L"",SS_LEFT,PLACE_NAME);
     for(auto [id,h]:c){
-        if(id==ROOMS||id==ITEMS||id==PROMPT||id==NAME||id==ROOM_NAME)continue;
+        if(id==ROOMS||id==ITEMS||id==NAME||id==ROOM_NAME)continue;
         SetWindowSubclass(h,skinProc,1,reinterpret_cast<DWORD_PTR>(this));
     }
     for(auto h:labels)SetWindowSubclass(h,skinProc,1,reinterpret_cast<DWORD_PTR>(this));
 }
 void atelierFonts(){
     if(logo)DeleteObject(logo);
-    logo=CreateFontW(-px(26),0,0,0,FW_NORMAL,TRUE,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Georgia");
+    logo=CreateFontW(-px(23),0,0,0,FW_NORMAL,TRUE,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Georgia");
     for(int id:{ROOMS,ITEMS})SendMessageW(c[id],LB_SETITEMHEIGHT,0,px(33));
     for(int id:{STYLE_LIST,STYLE_LEVEL,SIZE,AI_MODE}){
         SendMessageW(c[id],CB_SETITEMHEIGHT,WPARAM(-1),px(30));
@@ -67,9 +67,9 @@ void layoutClient(int W,int H){
         // The title strip holds navigation and history; project files live with rooms.
         if(!lesson){
             set(c[ROOM_TAB],wide(shownRoom().name));
-            set(c[ITEM_TAB],L"家具  "+std::to_wstring(shownRoom().items.size())+L" / "+
+            set(c[ITEM_TAB],L"家具  "+std::to_wstring(shownRoom().items.size())+L"/"+
                 std::to_wstring(types[shownRoom().type].objects));
-            put(ROOM_TAB,225,15,213,38);put(ITEM_TAB,448,15,150,38);
+            put(ROOM_TAB,237,15,210,38);put(ITEM_TAB,457,15,166,38);
             put(SAVE,W-244,15,94,38);
         }
         put(UNDO,W-460,15,98,38);put(REDO,W-354,15,99,38);
@@ -101,7 +101,7 @@ void layoutClient(int W,int H){
         // Keep the right edge fixed during a drag, including the transition
         // from selection to a candidate. Only the contents of the card change.
         int gap=std::clamp((H-634)/13,0,16);
-        pageH=pending?460+gap*4:picked?542+gap*7:460+gap*7;
+        pageH=pending?431+gap*4:picked?542+gap*7:460+gap*7;
         pageY=(H+48-pageH)/2;
         const int x=pageX+24,y=pageY+23;
         if(pending){
@@ -117,7 +117,7 @@ void layoutClient(int W,int H){
             splitY=y+(picked?233:200)+gap*3;
         }
         if(pending||picked){
-            int a=splitY+12+gap/2;
+            int a=splitY+(pending?19:12)+gap/2;
             if(!pending){
                 input(NAME,x,a,205,36);put(RENAME,x+211,a,85,36);
                 a+=45+gap/2;
@@ -207,11 +207,11 @@ void paintBackground(HDC target,int w,int h){
     Canvas p(buffer.dc,dpi);p.clear(night);
     if(viewing||!clientW)return;
     p.crescent(40,34,17,moon,night);
-    p.text(L"Prompt Room",logo,68,8,155,50,pearl);
-    p.star(201,23,4,moon);
+    p.text(L"Prompt Room",logo,65,8,171,50,pearl);
+    p.star(216,21,4,moon);
     p.rule(24,67,clientW-24,67,mist,1);
     if(practice){
-        p.text(L"練習室",titleFont,237,8,192,51,moon);
+        p.text(L"練習室",titleFont,246,8,192,51,moon);
     }
     auto sheet=[&](int x,int y,int width,int height){
         p.rect(x,y+5,width,height,24,0x0f1023);
@@ -280,7 +280,7 @@ void paintControl(HWND h,HDC target){
         if(id==PLACE_HINT){
             fg=IsWindowEnabled(c[CONFIRM])?0x236a59:wine;
             p.rect(0,0,w,b,13,fg==wine?0xfae1da:0xddeee2);
-            p.text(s,font,5,0,w-10,b,fg,centered);return;
+            p.text(s,font,5,2,w-10,b-4,fg,s.size()>18?DT_WORDBREAK|DT_CENTER:centered);return;
         }
         unsigned tint=id==STATUS?haze:mainName||id==GUIDE?ink:id==PRACTICE_NOTE?muted:iris;
         p.text(s,font,0,0,w,b,tint,multi?DT_WORDBREAK|DT_END_ELLIPSIS:
@@ -323,6 +323,13 @@ void paintControl(HWND h,HDC target){
             p.rule(16,cy+2,30,cy+2,n);
         }
     }
+    if(id==RESET){
+        p.rule(7,cy,13,cy-6,fg);p.rule(13,cy-6,19,cy,fg);
+        p.rule(9,cy,9,cy+6,fg);p.rule(17,cy,17,cy+6,fg);
+        p.rule(9,cy+6,17,cy+6,fg);
+        p.text(L"視点",font,25,0,w-26,b,fg);
+        return;
+    }
     if(sample){
         p.dot(27,cy,17,0x514676);p.vignette(id-SAMPLE_FIRST,27,cy);
     }
@@ -348,12 +355,28 @@ void paintControl(HWND h,HDC target){
         p.star(20,cy,7,moon);p.star(w-20,cy,7,moon);
     }
     if(id==FREE_MODE)s+=checked?L"  ON":L"  OFF";
-    if(id==GRID&&checked)s=L"▦  ON";
     p.text(s,font,3,0,w-6,b,fg,centered);
 }
 
 static LRESULT CALLBACK skinProc(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR data){
     auto& a=*reinterpret_cast<App*>(data);
+    if(GetDlgCtrlID(h)==PROMPT){
+        // The multiline editor keeps native IME, selection and undo. Never
+        // put hint text into its data or draw over a composition.
+        auto result=DefSubclassProc(h,m,w,l);
+        if(m==WM_NCDESTROY)RemoveWindowSubclass(h,skinProc,1);
+        if(m==WM_KILLFOCUS||m==WM_SETFOCUS)InvalidateRect(h,nullptr,TRUE);
+        if((m==WM_PAINT||m==WM_PRINTCLIENT||m==WM_PRINT)&&GetFocus()!=h&&GetWindowTextLengthW(h)==0){
+            HDC dc=m==WM_PAINT?GetDC(h):HDC(w);
+            RECT r{};GetClientRect(h,&r);
+            int saved=SaveDC(dc);SelectObject(dc,a.font);
+            SetBkMode(dc,TRANSPARENT);SetTextColor(dc,art::rgb(art::muted));
+            DrawTextW(dc,L"どんな家具にする？\n色や形を言葉にしてみよう。",-1,&r,DT_WORDBREAK|DT_NOPREFIX);
+            RestoreDC(dc,saved);
+            if(m==WM_PAINT)ReleaseDC(h,dc);
+        }
+        return result;
+    }
     switch(m){
     case WM_ERASEBKGND:return 1;
     case WM_PRINT:case WM_PRINTCLIENT:

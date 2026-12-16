@@ -54,7 +54,7 @@ void ensureJapanese(App& app) {
     for(auto& [id,h]:app.c)SendMessageW(h,WM_SETFONT,WPARAM(body),FALSE);
     for(auto h:app.labels)SendMessageW(h,WM_SETFONT,WPARAM(h==app.heading?title:body),FALSE);
     DeleteObject(app.font);DeleteObject(app.titleFont);
-    app.font=body;app.titleFont=title;
+    app.font=body;app.titleFont=title;app.atelierFonts();
 }
 
 Renderer::Pixels viewport(App& app) {
@@ -119,6 +119,8 @@ void photograph(App& app) {
     UpdateWindow(app.win);
     auto& render=*app.render;
     if(!render.hasEffects())throw std::runtime_error(render.effectFailure());
+    app.roomOpened();
+    editor(app,"first.png");
     app.e.replace(fromJson(Parser(readFile("examples/starlight.json")).parse()));
     app.refresh(true);
     app.roomOpened();

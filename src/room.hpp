@@ -34,9 +34,55 @@ inline bool isLampPrompt(std::string_view s) {
     return s.find("ランプ")!=s.npos || s.find("lamp")!=s.npos || s.find("照明")!=s.npos;
 }
 inline Item demo(std::string prompt){Item i;i.prompt=std::move(prompt);i.name=i.prompt.empty()?"Object":clipUtf8(i.prompt,320);auto s=i.prompt;auto has=[&](std::string_view t){return s.find(t)!=std::string::npos;};uint32_t c=0xB7A1DD;if(has("青")||has("blue"))c=0x6DACE1;else if(has("赤")||has("red"))c=0xE07877;else if(has("緑")||has("green"))c=0x83BB93;else if(has("黄色")||has("yellow"))c=0xE7C66C;else if(has("白")||has("white"))c=0xE7E2D7;
- if(isLampPrompt(s))i.parts={part("cylinder",{.56f,.15f,.56f},{0,.075f,0},0x545266),part("cylinder",{.12f,1.4f,.12f},{0,.85f,0},0x9DADAB),part("sphere",{.72f,.72f,.72f},{0,1.68f,0},c,{},true),part("torus",{1.35f,1.35f,.3f},{0,1.68f,0},0xE7C66C,{1.1f,0,.4f})};
- else if(has("机")||has("table")||has("デスク"))i.parts={part("box",{1.9f,.15f,1.05f},{0,1,0},c),part("icosahedron",{.55f,1,.55f},{-.62f,.5f,0},0x8BBCC3),part("icosahedron",{.55f,1,.55f},{.62f,.5f,0},0x8A83C9)};
- else if(has("ソファ")||has("sofa")||has("月"))i.parts={part("box",{2,.35f,.85f},{0,.42f,0},c),part("torus",{1.8f,.9f,.4f},{0,.92f,-.25f},0xE8BC7D),part("cylinder",{.15f,.35f,.15f},{-.75f,.175f,0},0x68615D),part("cylinder",{.15f,.35f,.15f},{.75f,.175f,0},0x68615D)};
+ // The offline set uses the same primitives and save limits as generated items.
+ constexpr uint32_t brass=0xF3B965,plum=0x533E62,ivory=0xFFE9CB;
+ if(isLampPrompt(s)){
+    i.parts={
+        part("cylinder",{.56f,.12f,.56f},{0,.06f,0},plum),
+        part("cylinder",{.46f,.06f,.46f},{0,.15f,0},brass),
+        part("cone",{.32f,.32f,.32f},{0,.33f,0},plum),
+        part("cylinder",{.08f,1.23f,.08f},{0,.90f,0},brass),
+        part("sphere",{.21f,.21f,.21f},{0,1.25f,0},brass),
+        part("sphere",{.74f,.74f,.74f},{0,1.68f,0},c,{},true),
+        part("torus",{1.35f,1.35f,.095f},{0,1.68f,0},brass,{1.1f,0,.4f}),
+        part("sphere",{.16f,.16f,.16f},{.49f,1.89f,0},ivory,{},true),
+        part("cone",{.15f,.21f,.15f},{0,2.12f,0},brass)
+    };
+ }else if(has("机")||has("table")||has("デスク")){
+    i.parts={
+        part("box",{1.9f,.13f,1.05f},{0,1,0},c),
+        part("box",{1.86f,.055f,1.01f},{0,.918f,0},brass),
+        part("box",{1.75f,.13f,.96f},{0,.844f,0},plum),
+        part("box",{.50f,.085f,.38f},{-.36f,1.108f,-.14f},0x355174,{0,.17f,0}),
+        part("box",{.45f,.05f,.36f},{-.36f,1.112f,-.12f},ivory,{0,.17f,0}),
+        part("box",{.18f,.055f,.18f},{-.36f,1.14f,-.14f},brass,{0,.78f,0}),
+        part("cylinder",{.20f,.18f,.20f},{.41f,1.156f,.05f},ivory),
+        part("cylinder",{.16f,.05f,.16f},{.41f,1.225f,.05f},0x87473a),
+        part("torus",{.14f,.14f,.05f},{.52f,1.16f,.05f},ivory)
+    };
+    for(float side:{-1.f,1.f}){
+        i.parts.push_back(part("icosahedron",{.55f,.8f,.55f},{side*.62f,.44f,0},side<0?0x82CDCA:0x958EDC));
+        i.parts.push_back(part("cylinder",{.49f,.09f,.49f},{side*.62f,.045f,0},plum));
+        i.parts.push_back(part("cylinder",{.39f,.07f,.39f},{side*.62f,.113f,0},brass));
+    }
+ }else if(has("ソファ")||has("sofa")||has("月")){
+    i.parts={
+        part("box",{2,.26f,.85f},{0,.35f,0},c),
+        part("box",{1.97f,.06f,.82f},{0,.205f,0},brass),
+        part("box",{1.91f,.61f,.23f},{0,.72f,-.34f},c),
+        part("torus",{1.90f,1.22f,.19f},{0,.92f,-.35f},brass),
+        part("sphere",{1.52f,1.05f,.22f},{0,.90f,-.33f},c),
+        part("box",{.37f,.37f,.18f},{.5f,.81f,-.02f},0x367D87,{-.24f,0,.22f}),
+        part("box",{.38f,.38f,.18f},{-.5f,.81f,-.02f},0xE9947A,{-.24f,0,-.21f})
+    };
+    for(float side:{-1.f,1.f}){
+        i.parts.push_back(part("box",{.19f,.43f,.85f},{.90f*side,.6f,0},c));
+        i.parts.push_back(part("box",{.78f,.14f,.65f},{.4f*side,.535f,.1f},c));
+        i.parts.push_back(part("sphere",{.08f,.08f,.06f},{.50f*side,.82f,.08f},brass));
+        for(float z:{-.31f,.31f})
+            i.parts.push_back(part("cylinder",{.13f,.19f,.13f},{.8f*side,.095f,z},plum));
+    }
+ }
  else if(has("椅子")||has("chair"))i.parts={part("cylinder",{.8f,.18f,.8f},{0,.62f,0},c),part("sphere",{.8f,.95f,.3f},{0,1,-.3f},c),part("cone",{.65f,.6f,.65f},{0,.3f,0},0x7C818B)};
  else {uint32_t h=2166136261u;for(unsigned char ch:s)h=(h^ch)*16777619u;const char* shapes[]={"box","sphere","cylinder","cone","torus","icosahedron"};i.parts.push_back(part("cylinder",{.9f,.14f,.9f},{0,.07f,0},0x5C655F));for(int k=0;k<4;k++)i.parts.push_back(part(shapes[(h>>(k*4))%6],{.55f,.55f,.55f},{std::sin(float(k+h%6))*.25f,.42f+k*.32f,std::cos(float(k))*.2f},k%2?0x83B7AD:c,{.2f*k,0,.2f*k},k==3));}
  if(has("光る")||has("glow")){i.parts.front().glow=true;}if(has("巨大")||has("big"))i.scale=1.35f;else if(has("小さ")||has("tiny"))i.scale=.65f;ground(i);return i;}

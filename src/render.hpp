@@ -127,9 +127,10 @@ class Renderer{
         float2 uv=xy/extent;
         float2 q=(xy-.5*extent)/extent.y;
         float3 ink=float3(25,24,49)/255.;
-        float edge=smoothstep(0,.11,min(min(uv.x,uv.y),min(1-uv.x,1-uv.y)));
+        float2 border=smoothstep(0,.165,min(uv,1-uv));
+        float edge=border.x*border.y;
         float haze=exp2(-3.1*dot(q,q));
-        float3 c=lerp(float3(.06,.065,.20),float3(.35,.24,.43),uv.y);
+        float3 c=lerp(float3(.06,.065,.20),float3(.32,.22,.41),uv.y);
         c+=haze*float3(.20,.15,.22);
         float band=q.y-.11*sin(4*q.x)-.02*cos(14*q.x);
         c+=.12*float3(.68,.56,1)*exp2(-30*band*band);
@@ -137,7 +138,7 @@ class Renderer{
         float orbit=abs(a-.675)*extent.y;
         c+=float3(.27,.18,.12)*saturate(1.6-orbit);
         c+=.38*stars(q*19+4,44)+stars(q*7.5-11,78);
-        c+=.06*(seed(floor(xy*.63))-.5)*haze;
+        c+=.026*(seed(floor(xy*.51))-.5)*haze;
         return lerp(ink,c,edge);
     }
     float3 oak(float2 p,float3 base){
@@ -161,7 +162,26 @@ class Renderer{
         if(passType==2)return float4(i.c.rgb,1);
         float light=.64+.39*abs(dot(normalize(i.n),normalize(float3(-.48,1,-.34))));
         float3 c=i.c.rgb*lerp(float3(.76,.75,.93),float3(1.08,1,.96),saturate((light-.64)*2.7))*light;
-        if(i.c.a<-.5&&i.n.y>.9)c=oak(i.world.xz,c);
+        if(i.c.a<-.5&&i.c.a>-2.5&&i.n.y>.9){
+            c=oak(i.world.xz,c);
+            if(i.c.a<-1.5){
+                float2 uv=i.world.xz*2;
+                float2 delta=abs(frac(uv+.5)-.5)/max(.0001,fwidth(uv));
+                c*=.73+.27*smoothstep(.0,.94,min(delta.x,delta.y));
+            }
+        }
+        if(i.c.a<-2.5){
+            // Quiet geometric wallpaper. The pattern stays fixed in world space.
+            float2 paper=float2(i.world.x+i.world.z,i.world.y);
+            float2 tile=paper*float2(1.55,1.7);
+            tile.x+=.5*floor(tile.y);
+            float2 uv=abs(frac(tile)-.5);
+            float star=1-smoothstep(.115,.152,sqrt(uv.x)+sqrt(uv.y*.68)-.21);
+            float stripe=1-smoothstep(.003,.025,abs(frac(paper.x*3.1)-.5));
+            c*=1+.042*stripe;
+            c=lerp(c,float3(1,.88,.68),.38*star);
+            c*=.90+.10*smoothstep(.66,.70,paper.y);
+        }
         if(i.material==2)c*=.87+.18*saturate(i.world.y*.52);
         if(i.material==3)c*=.88+.14*saturate(i.world.y*1.6);
         if(i.c.a>.5)c+=i.c.rgb*.36+float3(.13,.1,.048);
@@ -298,23 +318,23 @@ public:
     auto t=types[r.type];
     float w=t.width,h=w/2;
     box(v,{w,.15f,w},{0,-.075f,0},0xE2B084);
-    for(auto& pt:v)pt.glow=-1; // procedural oak, no user furniture shares this tag
+    for(auto& pt:v)pt.glow=grid?-2.f:-1.f; // procedural oak, no user furniture shares this tag
     box(v,{w+.08f,.055f,w+.08f},{0,-.15f,0},0xFFCE86);
     box(v,{w+.06f,.17f,w+.06f},{0,-.26f,0},0x604461);
     box(v,{w-.12f,.05f,w-.12f},{0,-.37f,0},0xEFB575);
-    if(grid)for(float a=-h;a<=h+.001f;a+=.5f) {
-        box(v,{.012f,.006f,w},{a,.002f,0},0xA37866);
-        box(v,{w,.006f,.012f},{0,.002f,a},0xA37866);
-    }
     float sx=std::sin(camera.yaw)>0?-1.f:1.f,sz=std::cos(camera.yaw)>0?-1.f:1.f;
+    const auto wallsBegin=v.size();
     box(v,{.10f,t.height,w+.10f},{sx*(h+.049f),t.height/2,sz*.05f},0xB1BED0);
     box(v,{w,t.height,.10f},{0,t.height/2,sz*(h+.049f)},0xF2DDC4);
+    for(auto n=wallsBegin;n<v.size();++n)v[n].glow=-3;
     auto moulding=[&](float y,float thick,float side,uint32_t tint){
         box(v,{side,thick,w+.12f},{sx*(h+.046f),y,sz*.04f},tint);
         box(v,{w,thick,side},{0,y,sz*(h+.046f)},tint);
     };
     moulding(t.height,.09f,.16f,0xCE8E62);
     moulding(t.height-.075f,.042f,.135f,0xFFCD84);
+    moulding(.69f,.042f,.125f,0xD8A474);
+    moulding(.73f,.05f,.144f,0xF3C999);
     moulding(.08f,.16f,.148f,0xB77657);
     moulding(.175f,.036f,.16f,0xF7CAA1);
     const UINT roomEnd=UINT(v.size());
