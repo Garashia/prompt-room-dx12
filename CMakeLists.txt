@@ -28,6 +28,8 @@ if(WIN32)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/assets/furniture.gbnf" "$<TARGET_FILE_DIR:PromptRoomDX12>/assets/furniture.gbnf"
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:PromptRoomDX12>/runtime"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/tools/RUNTIME.md" "$<TARGET_FILE_DIR:PromptRoomDX12>/runtime/README.md")
+  add_test(NAME d3d12_warp_smoke COMMAND PromptRoomDX12 --smoke-test)
+  set_tests_properties(d3d12_warp_smoke PROPERTIES TIMEOUT 90)
   install(TARGETS PromptRoomDX12 RUNTIME DESTINATION .)
   install(FILES assets/furniture.gbnf DESTINATION assets)
   install(FILES tools/RUNTIME.md DESTINATION runtime RENAME README.md)

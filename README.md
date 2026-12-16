@@ -15,7 +15,7 @@ GitHub Actions の「Windows native build」が成功した場合、実行ペー
     cmake --install build --config Release --prefix out
     .\out\PromptRoomDX12.exe
 
-実GPUでのWindows起動・描画確認は未実施。GPU非対応時はWARPを試行。推奨GPU、fps、AI品質は未確定です。
+CIではWindowsのEXEビルド、ルールテスト、およびWARPを用いるD3D12初期化・描画・リサイズのスモークテストを実行します。実GPUと操作画面を使ったWindowsでのプレイ確認は未実施。GPU非対応時はWARPを試行。推奨GPU、fps、AI品質は未確定です。
 
 ## 遊び方
 - 起動時は月の工房。左の家具一覧または3D家具クリックで選択すると、右の「家具をつくる」に元のプロンプトが出ます。
