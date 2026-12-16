@@ -1,0 +1,26 @@
+name: Windows native build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure x64
+        run: cmake -S . -B build -A x64
+      - name: Compile native executable
+        run: cmake --build build --config Release --parallel
+      - name: Run core tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Stage portable Windows build
+        run: cmake --install build --config Release --prefix package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PromptRoomDX12-Windows-x64
+          path: package/
+          if-no-files-found: error

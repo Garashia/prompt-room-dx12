@@ -1,0 +1,16 @@
+/build/
+/out/
+/core_tests
+*.exe
+*.dll
+*.pdb
+*.obj
+*.lib
+*.gguf
+*.part
+*.bak
+.env
+.env.*
+runtime/
+.vs/
+CMakeUserPresets.json
