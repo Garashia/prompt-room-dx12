@@ -20,12 +20,16 @@ void png(const char* name, const Renderer::Pixels& image) {
     check(encoder->CreateNewFrame(&frame,nullptr));
     check(frame->Initialize(nullptr));
     check(frame->SetSize(image.width,image.height));
-    WICPixelFormatGUID format=GUID_WICPixelFormat32bppRGBA;
+    WICPixelFormatGUID format=GUID_WICPixelFormat24bppBGR;
     check(frame->SetPixelFormat(&format));
-    if(format!=GUID_WICPixelFormat32bppRGBA)throw std::runtime_error("Unexpected pixel format");
+    // The PNG encoder can negotiate a different layout from the swap chain.
+    ComPtr<IWICBitmap> source;
     auto pixels=image.rgba;
-    check(frame->WritePixels(image.height,image.width*4,UINT(pixels.size()*4),
-                             reinterpret_cast<BYTE*>(pixels.data())));
+    check(factory->CreateBitmapFromMemory(image.width,image.height,GUID_WICPixelFormat32bppRGBA,
+          image.width*4,UINT(pixels.size()*4),reinterpret_cast<BYTE*>(pixels.data()),&source));
+    ComPtr<IWICBitmapSource> converted;
+    check(WICConvertBitmapSource(format,source.Get(),&converted));
+    check(frame->WriteSource(converted.Get(),nullptr));
     check(frame->Commit());
     check(encoder->Commit());
 }
