@@ -1,5 +1,6 @@
 #include "room.hpp"
 #include "visual.hpp"
+#include "tutorial.hpp"
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
@@ -70,5 +71,48 @@ int main(){
      auto v=Visual::decode(bad);
      assert(v.active()==0&&v.strength==100);
  }
+ // The tutorial is a complete playable room even without a model/renderer.
+ auto practice=tutorialProject();
+ auto bytes=dump(toJson(practice));
+ assert(dump(toJson(fromJson(Parser(bytes).parse())))==bytes);
+ Editor lesson;
+ lesson.replace(practice);
+ assert(!lesson.canUndo()&&lesson.room().items.size()==5&&!lesson.room().free);
+ for(const auto& part:lesson.room().items)assert(validate(lesson.room(),part,part.id).empty());
+ Tutorial t(true);
+ assert(t.current==Tutorial::Rewrite&&t.completed()==0&&t.total==4);
+ t.choose(Tutorial::Style);
+ t.credit(Tutorial::Style);
+ t.credit(Tutorial::Style);
+ assert(t.completed()==1&&t.current==Tutorial::Rewrite);
+ auto desk=lesson.room().items.front();
+ auto next=demo("赤い結晶の机");
+ next.id=desk.id;next.x=desk.x;next.z=desk.z;
+ assert(lesson.commit(next,desk.id).empty());
+ t.confirmed(desk,next);
+ assert(t.current==Tutorial::Move&&!t.finished());
+ desk=next;
+ next.yaw+=pi/4;
+ t.confirmed(desk,next);
+ assert(!t.learned[Tutorial::Move]);
+ next.yaw=0;
+ next.x+=.5f;
+ assert(lesson.commit(next,desk.id).empty());
+ t.confirmed(desk,next);
+ assert(t.current==Tutorial::AddLamp);
+ t.confirmed({},demo("赤い椅子"));
+ assert(!t.finished());
+ auto lamp=demo("黄色く光るランプ");
+ assert(findSpace(lesson.room(),lamp)&&lesson.commit(lamp).empty());
+ t.confirmed({},lamp);
+ assert(t.finished()&&t.completed()==4&&t.current==Tutorial::Count);
+ Tutorial fallback(false);
+ fallback.choose(Tutorial::Style);
+ fallback.credit(Tutorial::Style);
+ assert(fallback.current==0&&fallback.completed()==0&&fallback.total==3);
+ fallback.confirmed(desk,demo("別の机"));
+ fallback.confirmed(desk,next);
+ fallback.confirmed({},demo("lamp"));
+ assert(fallback.finished());
  std::cout<<"core tests passed\n";
 }

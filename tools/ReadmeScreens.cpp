@@ -82,6 +82,7 @@ void editor(App& app,const char* name) {
     FillRect(dc,&area,app.bg);
     POINT at{};
     for(HWND child=GetWindow(app.win,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) {
+        if(!IsWindowVisible(child))continue;
         RECT rc{};
         GetWindowRect(child,&rc);
         MapWindowPoints(nullptr,app.win,reinterpret_cast<POINT*>(&rc),2);
@@ -160,6 +161,21 @@ void photograph(App& app) {
     app.previewStatus();
     if(!IsWindowEnabled(app.c.at(CONFIRM)))throw std::runtime_error("Copy blocked");
     editor(app,"copy.png");
+    // Enter from a pending room copy to exercise the same path as F1.
+    app.command(PRACTICE,BN_CLICKED);
+    app.select(app.e.room().items.at(0).id);
+    editor(app,"tutorial.png");
+    app.command(EXAMPLE,BN_CLICKED);
+    app.command(GENERATE,BN_CLICKED);
+    app.command(CONFIRM,BN_CLICKED);
+    app.command(MOVE_RIGHT,BN_CLICKED);
+    app.command(CONFIRM,BN_CLICKED);
+    app.command(EXAMPLE,BN_CLICKED);
+    app.command(OTHER,BN_CLICKED);
+    if(!app.preview||app.practice->lesson.completed()!=2)
+        throw std::runtime_error("Tutorial example failed");
+    editor(app,"tutorial-lamp.png");
+    app.command(PRACTICE,BN_CLICKED);
 }
 }
 

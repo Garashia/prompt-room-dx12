@@ -1,3 +1,4 @@
+#include "tutorial.inl"
 // Runs against the real Win32 controls and D3D12 WARP viewport. The hidden
 // window has no timer, does not open a project, and never receives WM_CLOSE.
 int editorInteraction(App& app) {
@@ -180,6 +181,7 @@ int editorInteraction(App& app) {
     app.restoreStyles();
     checkState(visual.active()==0&&visual.strength==100,"Safe style fallback");
     std::puts("Win32 style bar, compact/wide layout, comparison and persistence passed");
+    verifyTutorial(app);
     std::puts("Win32 editor, autosave, preview, reload and backup recovery passed");
     return 0;
 }
