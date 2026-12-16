@@ -116,7 +116,7 @@ int editorInteraction(App& app) {
         app.layoutClient(width,height);
         RECT viewport{};
         GetWindowRect(app.view,&viewport);
-        std::printf("Client %d DIP, viewport %ld px at %d dpi\\n",
+        std::printf("Client %d DIP, viewport %ld px at %d dpi\n",
                     width,viewport.right-viewport.left,app.dpi);
         int expected=width-(app.viewing?0:app.drawer?656:364);
         checkState(std::abs(viewport.right-viewport.left-app.px(expected))<=1,"Viewport width");
@@ -131,7 +131,7 @@ int editorInteraction(App& app) {
             for(auto other:seen){
                 RECT hit{};
                 if(IntersectRect(&hit,&box,&other)){
-                    std::fprintf(stderr,"Overlap control %d at %ld,%ld\\n",id,hit.left,hit.top);
+                    std::fprintf(stderr,"Overlap control %d at %ld,%ld\n",id,hit.left,hit.top);
                     checkState(false,"Overlapping controls");
                 }
             }

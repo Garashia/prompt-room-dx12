@@ -143,17 +143,21 @@ void layoutClient(int W,int H){
 
         // Bottom palette, centred beneath the stage. Advanced settings appear
         // only on styles that support them. Keep the status line separate.
-        dockW=extendedBar&&!wrap?690:std::min(466,stageW-12);
+        bool canView=!pending&&!lesson&&!job;
+        const int reserved=canView?229:149;
+        const int ideal=extendedBar&&!wrap?690:466;
+        dockW=std::min(ideal-(canView?0:80),stageW-12);
+        const int shrink=std::max(0,ideal-(canView?0:80)-dockW);
         dockX=stageX+(stageW-dockW)/2;dockY=stageBottom+4;
         int u=dockX+6,d=dockY+6;
-        put(STYLE_PREV,u,d,35,36);put(STYLE_LIST,u+39,d,145,410);put(STYLE_NEXT,u+188,d,35,36);
+        put(STYLE_PREV,u,d,35,36);put(STYLE_LIST,u+39,d,145-shrink,410);put(STYLE_NEXT,u+188-shrink,d,35,36);
         if(extendedBar){
             int bx=wrap?dockX+(dockW-222)/2:u+229,by=wrap?d+42:d;
             put(STYLE_LEVEL,bx,by,104,185);put(STYLE_COMPARE,bx+108,by,114,36);
         }
-        u=dockX+dockW-229;
+        u=dockX+dockW-reserved;
         put(GRID,u,d,74,36);put(RESET,u+78,d,65,36);
-        if(!pending&&!lesson&&!job)put(SHOWCASE,u+147,d,76,36);
+        if(canView)put(SHOWCASE,u+147,d,76,36);
         put(STATUS,stageX+8,H-37,stageW-16,33);
     }
     for(auto [id,h]:c)show(h);
