@@ -163,3 +163,9 @@ OSに依存しないテストだけは一般的なC++20コンパイラで実行�
 設計根拠・UX比較・要件追跡・QA計画: [docs/README.md](docs/README.md)。
 
 Windowsの実モデル試験は手動ワークフローの test_qwen または main のコミットメッセージに [test-qwen] を含めて有効化します。CIの一時ディレクトリへモデルを取得して日本語の固定例を1件生成し、部品の妥当性、配置、セーブの往復を確認します。モデルや実行結果のJSONは配布物に含めません。
+
+## 制作について / AI-generated project
+
+本プロジェクトは、Garashia の指示に基づき、ChatGPT（OpenAI）が生成・実装しました。
+
+This project was generated and developed by ChatGPT (OpenAI) following Garashia's directions.
